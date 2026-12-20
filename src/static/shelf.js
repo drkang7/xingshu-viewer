@@ -8,6 +8,8 @@ import {orbit,gleam,star} from './effects.js'
 
 import {marketControls,marketCaption,contractTitle,contractHistory,rowTimer,tickPools,addPoolInfo,poolView,followsPool,recovery} from './expanse.js'
 
+import {mountRoster} from './rosterView.js'
+
 const root=$('shelf')
 const logs=new Map()
 let body,detailTimer,drawTimer,group='',target=null,back=null,tabKey='',selectedItem='',selectedOrg='',selectedBook='',element='',query='',filter='',generation=0
@@ -20,7 +22,7 @@ const close=()=>emit('closeAll')
 const switchTo=key=>emit('panel',{key})
 const asItem=item=>emit('panel',{key:'detail',item})
 const sign=n=>Number(n)>0?'+'+n:String(n)
-const titleForLogo={vitals:'portrait',bag:'tools1',skills:'tools2',orgs:'tools3',market:'tools4',book:'tools5',events:'tools6',near:'tools0',detail:'tools2',guide:'tools5'}
+const titleForLogo={roster:'tools7',vitals:'portrait',bag:'tools1',skills:'tools2',orgs:'tools3',market:'tools4',book:'tools5',events:'tools6',near:'tools0',detail:'tools2',guide:'tools5'}
 const groupNames={land:'地契与营造',room:'内室',shop:'商号',people:'道友',array:'大阵',portal:'星门',garden:'药圃',pool:'灵池',stele:'碑林',venue:'亭台',cave:'洞府',hall:'山门',resource:'矿脉',ground:'落物',beast:'妖兽'}
 const elementNames={wood:'木',fire:'火',earth:'土',metal:'金',water:'水'}
 const elementColors=['#89edb9','#f69379','#ecb477','#f6dfac','#84d0ff']
@@ -557,7 +559,7 @@ function guide(){
   body.append(section('观山河',note('拖动画面漫游，滚轮或双指缩放。指向人物与地标可阅简签，点按查看详情，双击人物或长按跟随。远眺只改变本页镜头。'),
     row('山河图 / 眼界','M'),row('第一人称','F'),row('回到本尊','空格'),row('纯净赏景 / 恢复','H · 点按画面恢复'),
     row('人物绘卷','P · 左右键切换'),row('近看神情 / 退回全身','Z · 滚轮或双指'),note('按 D 选择观景形象和关注道友。可轻抚灵猫耳尖或白鲸尾鳍。按 H 收起题字，按 0 回到全身。绘卷里的互动只在本页发生。'),row('镜头移动 / 缩放','方向键 · ＋ / －'),row('名签 / 在场风物','L / N'),row('天时 / 音景','T / V'),row('花瓣与落叶开关','Y'),note('按 T 可选关闭、疏落或轻盈。花瓣随当地花木和风势飘落，雨雪另行呈现。')),
-    section('阅玉简',row('灵枢 / 传音','I / C'),row('行囊 / 周天','B / J'),row('宗门 / 集市','O / K'),note('在灵枢看八艺和教习，在集市看契约、各地柜台余量与收购价。山河图可筛选四方，选中地名即可远眺。'),
+    section('阅玉简',row('灵枢 / 传音','I / C'),row('人物录','U · 在场、传音、同门与个人手记'),note('好感由你自评。手记留在本页，刷新、关闭或换世界前请导出。下次可为同一角色读入，已有手记优先保留。'),row('行囊 / 周天','B / J'),row('宗门 / 集市','O / K'),note('在灵枢看八艺和教习，在集市看契约、各地柜台余量与收购价。山河图可筛选四方，选中地名即可远眺。'),
       row('格物志 / 剧场','G / R'),row('收起面板','Esc'),note('私信按道友分组，左侧为来信，右侧为本人发信。多选后可跨频道选取消息。预览后再复制或保存到本机。')),
     section('画中所见',note('景色、人物造型和站位是美术演绎。同区修士按可见名册布景。远眺时按公示人数绘出身影，衣着是写意演绎。境界、物性、余量及装备只取实际读数。未公开的身份与外观不作判定。'),
       note('修为前的 ≈ 表示按最近一次吐纳速率推演，最多延续 50 秒。世界公示与本尊所见的刷新时间可能不同。'),
@@ -566,7 +568,7 @@ function guide(){
       row('近 90 帧绘制速率',$('scene').dataset.fps?$('scene').dataset.fps+' 帧 / 秒':'采样中'),
       row('连接',S.live?'天音相连':'快照观测')))
 }
-const builders={vitals:intro,bag:inventory,skills:practice,orgs:society,market:bazaar,book:archive,events:history,near:surroundings,detail:examine,guide}
+const builders={roster:()=>mountRoster(body),vitals:intro,bag:inventory,skills:practice,orgs:society,market:bazaar,book:archive,events:history,near:surroundings,detail:examine,guide}
 function present(args){
   const {key,item}=args
   if(!Object.hasOwn(builders,key)||S.guest&&!['near','detail','events','guide'].includes(key))return
@@ -583,7 +585,7 @@ function present(args){
     h('div','',h('small','','百宝乾坤阁'),h('h2','',pageKeys[key])),
     btn('icon-btn close','收起乾坤阁',close,icon('close')))
   body=h('div','scroll panelBody')
-  const rail=h('div','shelfNav',...(S.guest?['near','events','guide']:['bag','skills','orgs','market','book','events']).map(k=>btn(k===key?'active':'',pageKeys[k],()=>switchTo(k),pic(titleForLogo[k]))))
+  const rail=h('div','shelfNav',...(S.guest?['near','events','guide']:['bag','skills','orgs','market','book','events','roster']).map(k=>btn(k===key?'active':'',pageKeys[k],()=>switchTo(k),pic(titleForLogo[k]))))
   root.replaceChildren(tab,body,rail)
   builders[key]()
   if(args.top)body.scrollTop=args.top

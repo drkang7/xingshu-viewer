@@ -222,4 +222,4 @@ export const eventKind=ev=>{
   return 'wind'
 }
 export const kinds={letter:'飞简',gift:'赠礼',smoke:'炉变',break:'境变',battle:'斗法',forge:'炼宝',rift:'秘境',wind:'纪事'}
-export const pageKeys={vitals:'灵枢命盘',bag:'行囊鉴赏',skills:'五行周天',orgs:'宗门势力',market:'万宝集市',book:'星枢格物志',events:'江湖剧场',near:'在场风物',detail:'观物玉简',guide:'观景指南'}
+export const pageKeys={roster:'人物录',vitals:'灵枢命盘',bag:'行囊鉴赏',skills:'五行周天',orgs:'宗门势力',market:'万宝集市',book:'星枢格物志',events:'江湖剧场',near:'在场风物',detail:'观物玉简',guide:'观景指南'}

@@ -1,0 +1,81 @@
+/* 人物录 · 纸鹤衔笺 */
+#shelf[data-panel=roster] .panelBody{gap:10px;padding:15px calc(var(--side) - 4px) 12px;overflow:hidden}
+.bookTotal{font:13px var(--ui);letter-spacing:.03em;color:#afc8ca;margin-left:12px;white-space:nowrap}
+.bookTabs,.bookHead,.bookBadges,.bookFoot,.bookFiles,.bookCommands,.bookEditor label{display:flex;align-items:center}
+.bookTabs{flex-wrap:wrap;gap:5px}
+.bookTabs button,.bookCommands button,.bookFiles button{border:1px solid #99c1ce43;border-radius:18px;color:#c9dce2;font:13px/1.4 var(--ui);padding:5px 9px;white-space:nowrap}
+.bookTabs button{display:flex;align-items:baseline;gap:4px;padding:5px 8px;flex:1 0 auto;justify-content:center}
+.bookTabs span{font:12px var(--ui);opacity:.8;font-variant-numeric:tabular-nums}
+.bookTabs button[aria-pressed=true],.bookTabs button:hover,.bookCommands button:hover,.bookCommands .bookPrimary,.bookFiles button:enabled:hover{color:#b2ffea;border-color:#75deca94;background:#1c655c61}
+#shelf[data-panel=roster] .search{flex:none;width:100%;height:35px;font-size:14px;border-radius:8px}
+.bookInfo,.bookFoot,.bookEditor small,.bookId{color:#a4bfc5;font:12px/1.5 var(--ui)}
+.bookInfo{padding-left:4px}
+.bookList{padding:5px;border:1px solid #7eb3c32e;border-radius:10px;background:#030e1b7a;scrollbar-gutter:stable;overflow-x:hidden;overflow-anchor:none;container-type:inline-size}
+.bookEntry{border:1px solid transparent;border-radius:9px}
+.bookEntry+.bookEntry:not(.bookOpen){border-top-color:#bcd7df0b}
+.bookEntry:hover{background:#ffffff06}
+.bookEntry.bookOpen{background:linear-gradient(105deg,#1a4142db,#10343a9c);border-color:#61c6b078}
+.bookLine{text-align:left;width:100%;display:block;padding:10px 9px;outline-offset:-2px;font-variant-numeric:tabular-nums}
+.bookHead{gap:5px;justify-content:space-between;flex-wrap:wrap}
+.bookHead b{font:600 16px/1.35 var(--serif);letter-spacing:.035em;color:#f1f3eb;overflow-wrap:anywhere;unicode-bidi:isolate}
+.bookBadges{gap:4px;flex-wrap:wrap}
+.bookBadge{border:1px solid;border-radius:15px;padding:1px 5px;white-space:nowrap;font:12px/1.3 var(--ui)}
+.bookBadge.gold{color:#f6d190;border-color:#d7ab6359;background:#80583128}
+.bookBadge.blue{color:#bed7ff;border-color:#80aeff55;background:#446aba22}
+.bookBadge.jade{color:#99ead6;border-color:#62d6ba6b;background:#28786134}
+.bookBadge.ink{color:#f4cfeb;border-color:#dbbad451}
+.bookCaption{margin-top:4px;display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:#9fb9c8;font:13px/1.35 var(--ui);unicode-bidi:isolate}
+.bookProfile{padding:0 10px 12px;overflow-wrap:anywhere;font-size:13px}
+.bookId{margin:0 0 7px;border-top:1px solid #81c5c332;padding-top:7px;color:#a8cdd0;user-select:text}
+.bookRole{color:#d5e8e2}
+.bookNote{white-space:pre-wrap;background:#05212665;border-left:2px solid #d7b68096;padding:7px 11px;margin:9px 0;user-select:text;color:#ffe4b9;line-height:1.6}
+.bookCommands{gap:7px;flex-wrap:wrap;margin-top:10px}
+.bookCommands button{display:inline-flex;align-items:center;gap:4px}
+.bookEditor label{margin:9px 0 6px;gap:10px;color:#ffe4b9}
+.bookScore,.bookText{background:#05202bbf;border:1px solid #7bb5bd6b;border-radius:6px;padding:6px 9px;color:#e0ecee;display:block;font:14px/1.4 var(--ui)}
+.bookScore{width:85px}
+.bookText{width:100%;max-height:180px;resize:vertical}
+.bookEditor small{display:block;margin-top:7px}
+.bookFoot{justify-content:space-between;gap:5px;flex-wrap:wrap}
+.bookFiles{gap:5px}
+.bookFiles button{font-size:12px;padding:4px 8px}
+.bookFiles button:disabled{opacity:.5;cursor:default}
+@container (max-width:340px){
+  .bookLine{padding:8px 6px}
+  .bookBadge{font-size:11px;padding:1px 4px}
+  .bookBadges{gap:3px}
+  .bookHead b{font-size:15px}
+  .bookCaption{font-size:12px}
+}
+@media(max-width:455px){
+  .bookTabs button{font-size:12px;padding:5px 6px;gap:3px}
+  .bookTabs span{font-size:11px}
+  .bookTabs{gap:4px}
+  .bookFoot,.bookFiles button{font-size:11px}
+  .bookFiles button{padding:4px 7px}
+  #shelf[data-panel=roster] .panelBody{padding:11px 11px 10px;gap:8px}
+}
+@media(max-width:390px){
+  .bookTabs button{flex:1 1 40%}
+  .bookTotal{font-size:12px;margin-left:7px}
+}
+@media(max-height:530px){
+  #shelf[data-panel=roster] .panelBody{padding-block:6px;gap:5px}
+  #shelf[data-panel=roster] .shelfNav{display:none}
+  #shelf[data-panel=roster] .panelTop{padding-block:6px}
+  #shelf[data-panel=roster] .panelTop img{height:32px;width:32px}
+  #shelf[data-panel=roster] .search{height:29px}
+  .bookLine{padding-block:6px}
+}
+@media(max-width:1030px) and (min-width:721px) and (orientation:landscape){
+  #nav{gap:clamp(5px,1vw,10px)}
+  #nav .navItem{min-width:38px}
+  #nav .medallion{width:clamp(36px,4.45vw,45px)}
+  #nav .navItem b{font-size:14px;letter-spacing:0}
+}
+@media(max-width:460px){
+  #nav{gap:1vw}
+  #nav .navItem{min-width:0}
+  #nav .medallion{width:9vw}
+  #nav .navItem b{font-size:clamp(11px,3.35vw,14px);letter-spacing:0}
+}

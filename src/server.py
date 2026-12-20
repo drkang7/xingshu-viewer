@@ -17,7 +17,7 @@ from urllib import error, parse, request
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 ORIGIN = "https://xian.orzi.me"
-BUILD = "xingshu-jing-4.1"
+BUILD = "xingshu-jing-4.2"
 ID = re.compile(r"[a-zA-Z0-9_:-]{1,64}")
 CHANNELS = ("room", "dm", "board", "org")
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",

@@ -162,7 +162,7 @@ function center(){
 }
 const entries=[
   ['map','山河图','M'],['bag','行囊','B'],['skills','周天','J'],['orgs','宗门','O'],
-  ['market','集市','K'],['book','格物志','G'],['events','剧场','R']
+  ['market','集市','K'],['book','格物志','G'],['events','剧场','R'],['roster','人物录','U']
 ]
 function go(key){
   if(S.clean)clean()
@@ -205,7 +205,7 @@ function keys(e){
     e.preventDefault();emit('closeAll');center();return
   }
   if(S.clean)return
-  if(S.guest&&'CBKIOJGDP'.includes(key))return
+  if(S.guest&&'CBKIOJGDPU'.includes(key))return
   if(key==='M'){go('map');return}
   if(key==='C'){emit('openChat');return}
   if(key==='T'){emit('closeAll');timeMenu();return}
