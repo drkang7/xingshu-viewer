@@ -1,5 +1,6 @@
 // Build the book entirely from visible records. Names and message bodies are never identity evidence.
 import {groups,peerId} from './direct.js'
+import {affinities} from './affinity.js'
 import {isShop} from './regions.js'
 
 const list=value=>Array.isArray(value)?value:[]
@@ -45,6 +46,10 @@ export function contacts(s,notes){
     const p=add(a.id,a.name)
     if(p){p.here=true;p.realm=a.realm||'';p.live=a}
   }
+  for(const [id,affinity] of affinities(s)){
+    const p=add(id)
+    if(p)p.affinity=affinity
+  }
   for(const p of all.values()){
     const a=s.detail.get(p.id)
     p.name=p.live?.name||s.names.get(p.id)||a?.name||p.name||p.id
@@ -56,13 +61,14 @@ export function contacts(s,notes){
     }
     p.links=[...p.roles.values()].sort((a,b)=>a.rank-b.rank)
     p.hints=[...p.reason]
+    if(p.affinity)p.hints.push(p.affinity.label)
     if(p.here)p.hints.unshift('同区')
     if(p.shared.size)p.hints.push('同门')
     if(p.count)p.hints.push('传音')
     p.search=[p.id,p.name,p.realm,...p.links.flatMap(o=>[o.name,o.title]),...p.hints,p.note?.text].join(' ').toLowerCase()
   }
-  return [...all.values()].sort((a,b)=>b.count-a.count||b.shared.size-a.shared.size||Number(b.here)-Number(a.here)||
-    (b.note?.score??-1)-(a.note?.score??-1)||nameOrder.compare(a.name,b.name)||a.id.localeCompare(b.id))
+  return [...all.values()].sort((a,b)=>(b.affinity?.score??-1)-(a.affinity?.score??-1)||b.count-a.count||b.shared.size-a.shared.size||Number(b.here)-Number(a.here)||
+    nameOrder.compare(a.name,b.name)||a.id.localeCompare(b.id))
 }
 
 export const sections=[
@@ -75,23 +81,22 @@ export function subset(rows,tab,query){
   const ok=sections.find(t=>t[0]===tab)[2],terms=query.trim().toLowerCase().split(/\s+/)
   const result=rows.filter(p=>ok(p)&&terms.every(t=>p.search.includes(t)))
   if(tab==='dm')result.sort((a,b)=>Number(b.last)-Number(a.last))
-  if(tab==='notes')result.sort((a,b)=>(b.note.score??-1)-(a.note.score??-1))
   return result
 }
 
 // A user-initiated file contains only handwritten fields and the IDs needed to match them.
 export function packNotes(me,epoch,notes){
-  return JSON.stringify({format:'xingshu-notes-1',me,epoch,rows:[...notes].map(([id,n])=>({id,name:n.name,score:n.score,text:n.text}))},null,2)
+  return JSON.stringify({format:'xingshu-notes-2',me,epoch,rows:[...notes].map(([id,n])=>({id,name:n.name,text:n.text}))},null,2)
 }
 export function unpackNotes(text,me,epoch){
   const doc=JSON.parse(text)
-  if(!me||!epoch||doc?.format!=='xingshu-notes-1'||doc.me!==me||doc.epoch!==epoch||!Array.isArray(doc.rows)||doc.rows.length>3000)throw Error()
+  if(!me||!epoch||!['xingshu-notes-1','xingshu-notes-2'].includes(doc?.format)||doc.me!==me||doc.epoch!==epoch||!Array.isArray(doc.rows)||doc.rows.length>3000)throw Error()
   const clean=new Map()
   for(const n of doc.rows){
     if(!n||!peerId(n.id)||n.id===me||clean.has(n.id)||typeof n.name!=='string'||n.name.length>160||
-      typeof n.text!=='string'||n.text.length>500||n.score!==null&&(!Number.isInteger(n.score)||n.score<0||n.score>100)||
-      n.score===null&&!n.text.trim())throw Error()
-    clean.set(n.id,{name:n.name,text:n.text.trim(),score:n.score})
+      typeof n.text!=='string'||n.text.length>500)throw Error()
+    // Migrate old note text without importing any manual rating.
+    if(n.text.trim())clean.set(n.id,{name:n.name,text:n.text.trim()})
   }
   return clean
 }

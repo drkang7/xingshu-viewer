@@ -1,7 +1,7 @@
 /* 人物录 · 纸鹤衔笺 */
 #shelf[data-panel=roster] .panelBody{gap:10px;padding:15px calc(var(--side) - 4px) 12px;overflow:hidden}
 .bookTotal{font:13px var(--ui);letter-spacing:.03em;color:#afc8ca;margin-left:12px;white-space:nowrap}
-.bookTabs,.bookHead,.bookBadges,.bookFoot,.bookFiles,.bookCommands,.bookEditor label{display:flex;align-items:center}
+.bookTabs,.bookHead,.bookBadges,.bookFoot,.bookFiles,.bookCommands{display:flex;align-items:center}
 .bookTabs{flex-wrap:wrap;gap:5px}
 .bookTabs button,.bookCommands button,.bookFiles button{border:1px solid #99c1ce43;border-radius:18px;color:#c9dce2;font:13px/1.4 var(--ui);padding:5px 9px;white-space:nowrap}
 .bookTabs button{display:flex;align-items:baseline;gap:4px;padding:5px 8px;flex:1 0 auto;justify-content:center}
@@ -31,9 +31,7 @@
 .bookNote{white-space:pre-wrap;background:#05212665;border-left:2px solid #d7b68096;padding:7px 11px;margin:9px 0;user-select:text;color:#ffe4b9;line-height:1.6}
 .bookCommands{gap:7px;flex-wrap:wrap;margin-top:10px}
 .bookCommands button{display:inline-flex;align-items:center;gap:4px}
-.bookEditor label{margin:9px 0 6px;gap:10px;color:#ffe4b9}
-.bookScore,.bookText{background:#05202bbf;border:1px solid #7bb5bd6b;border-radius:6px;padding:6px 9px;color:#e0ecee;display:block;font:14px/1.4 var(--ui)}
-.bookScore{width:85px}
+.bookText{background:#05202bbf;border:1px solid #7bb5bd6b;border-radius:6px;padding:6px 9px;color:#e0ecee;display:block;font:14px/1.4 var(--ui)}
 .bookText{width:100%;max-height:180px;resize:vertical}
 .bookEditor small{display:block;margin-top:7px}
 .bookFoot{justify-content:space-between;gap:5px;flex-wrap:wrap}
@@ -79,3 +77,15 @@
   #nav .medallion{width:9vw}
   #nav .navItem b{font-size:clamp(11px,3.35vw,14px);letter-spacing:0}
 }
+
+.bookBadge.affinity{font-weight:600;letter-spacing:.015em;font-variant-numeric:tabular-nums}
+.affinity.unknown{color:#99acb8;border-color:#8daab531;font-weight:400}
+.affinity.known{color:#ffda9c;background:#ab79301c;border-color:#d7aa6770}
+.affinity.warm{color:#ffe4ae;background:#b27b3638;border-color:#edb86499}
+.affinity.low,.affStep .cost{color:#ffb3a2;border-color:#cd786c8c}
+.affReason{border-radius:7px;background:#071f2c94;margin:8px 0 10px;padding:9px 11px;font:12px/1.6 var(--ui);color:#b4cdd6}
+.affTitle,.affStep{display:flex;gap:9px;align-items:baseline;justify-content:space-between}
+.affTitle{padding-bottom:5px;color:#a6dfd3}
+.affTitle b{color:#ffdfa3;font-size:14px}
+.affStep b{color:#b8f1dd;font-variant-numeric:tabular-nums}
+.affReason small{font-size:11px;display:block;line-height:1.55;color:#a5bdc5;margin-top:5px}

@@ -1,18 +1,35 @@
 import {S,h,btn,field,on,emit,empty,plain,toast,where} from './core.js'
-import {enqueue} from './data.js'
+import {observe,observeOrg,resetEvidence} from './affinity.js'
+import {enqueue,sampleCircles} from './data.js'
 import {contacts,sections,subset,packNotes,unpackNotes} from './roster.js'
 
 const notes=new Map(),drafts=new Map()
 let tab='all',query='',opened='',edit='',top=0,owner='',current=null,dirty=false
 function clear(){
-  notes.clear();drafts.clear();owner=query=opened=edit='';tab='all';top=0;current=null;dirty=false
+  resetEvidence(S);notes.clear();drafts.clear();owner=query=opened=edit='';tab='all';top=0;current=null;dirty=false
 }
 on('reset',clear)
 on('closeAll',()=>{current=null})
 function sync(){
   if(current?.root.isConnected&&S.panel==='roster')current.update()
 }
-on('messages',({ch})=>{if(['dm','org','room'].includes(ch))sync()})
+function refreshEvidence(){
+  if(current?.root.isConnected&&!edit)sync()
+  else observe(S)
+}
+on('messages',({ch})=>{if(['dm','org','room'].includes(ch))refreshEvidence()})
+on('circleSample',({id,rows})=>{observeOrg(S,id,rows);sync()})
+// Keep the reader's scroll and focus steady during unrelated world traffic.
+const visited=new WeakSet()
+on('history',()=>{
+  let changed=false
+  for(const e of S.events){
+    if(visited.has(e))continue
+    visited.add(e)
+    if(['say_room','say_org','say_dm','trade_settled','contract_settled','face_give'].includes(e.kind))changed=true
+  }
+  if(changed)refreshEvidence()
+})
 on('detail',id=>{if(id.startsWith('org_')||id===opened)sync()})
 on('me',sync)
 on('world',sync)
@@ -48,24 +65,28 @@ function caption(p){
     p.here?'同区':'',p.count?'传音 '+p.count+' 条':'',p.reason.has('守护中')?'守护中':'',!p.here&&!p.links.length&&!p.count&&!p.reason.has('守护中')?p.hints[0]:''].filter(Boolean).join(' · ')||p.id
 }
 function writer(p,redraw){
-  const n=drafts.get(p.id)||{score:p.note?.score??'',text:p.note?.text||''}
-  const input=h('input','bookScore'),area=h('textarea','bookText')
-  input.type='number';input.min='0';input.max='100';input.step='1';input.placeholder='未评';input.value=n.score
-  input.setAttribute('aria-label','个人好感评分')
+  const n=drafts.get(p.id)||{text:p.note?.text||''}
+  const area=h('textarea','bookText')
   area.placeholder='记一段相遇，或下次想聊的事…';area.maxLength=500;area.rows=3;area.value=n.text
   area.setAttribute('aria-label','人物手记');area.spellcheck=false;area.autocomplete='off'
-  input.oninput=area.oninput=()=>drafts.set(p.id,{score:input.value,text:area.value})
+  area.oninput=()=>drafts.set(p.id,{text:area.value})
   const finish=()=>{
-    if(!input.checkValidity()){input.reportValidity();return}
-    const score=input.value===''?null:input.valueAsNumber,text=plain(area.value).trim()
+    const text=plain(area.value).trim()
     if(notes.size>=3000&&!notes.has(p.id)){toast('手记已达 3000 位上限');return}
-    if(score===null&&!text)notes.delete(p.id)
-    else notes.set(p.id,{score,text,name:plain(p.name).slice(0,160)})
+    if(!text)notes.delete(p.id)
+    else notes.set(p.id,{text,name:plain(p.name).slice(0,160)})
     dirty=notes.size>0;drafts.delete(p.id);edit='';redraw()
   }
-  return h('div','bookEditor',h('label','', '好感自评 · 0 至 100',input),area,
+  return h('div','bookEditor',area,
     h('div','bookCommands',btn('bookPrimary','记入本页',finish),btn('','取消',()=>{drafts.delete(p.id);edit='';redraw()})),
-    h('small','','清空两项再保存可移除手记。刷新前请导出，文件仅供本人保管。'))
+    h('small','','清空文字再保存可移除手记。刷新前请导出，文件仅供本人保管。'))
+}
+function reasoning(a){
+  if(!a)return h('div','affReason','暂缺可核实的互动。同门、同区和手记不计分。')
+  return h('div','affReason',
+    h('div','affTitle',h('b','','好感估算 '+a.score+' / 100'),h('span','',a.label)),
+    a.parts.map(item=>h('div','affStep',h('span','',item.label),h('b',item.value<0?'cost':'',item.value>0?'+'+item.value:String(item.value)))),
+    h('small','','以 50 为中性起点，近期往来权重更高。只看本页已见记录，满分 100。'))
 }
 function profile(p,redraw){
   const commands=h('div','bookCommands')
@@ -78,25 +99,30 @@ function profile(p,redraw){
   }))
   return h('div','bookProfile',
     h('div','bookId',p.id,p.count?'　收到 '+(p.count-p.out)+' · 发出 '+p.out:''),
+    reasoning(p.affinity),
     p.links.map(o=>h('div','bookRole',o.name,' · ',o.title)),
     p.note?.text&&edit!==p.id?h('p','bookNote',p.note.text):null,
     edit===p.id?writer(p,redraw):commands)
 }
 function entry(p,redraw){
   const isOpen=opened===p.id
-  const badges=h('span','bookBadges',
-    p.note?.score!=null?chip('好感 '+p.note.score,'gold'):null,
+  const a=p.affinity
+  const badge=chip('好感 '+(a?.score??'—'),'affinity '+(!a?'unknown':a.score<50?'low':a.score>=70?'warm':'known'))
+  badge.title=a?'基于已见互动估算 · '+a.label:'暂缺可核实的互动'
+  const badges=h('span','bookBadges',badge,
     p.shared.size?chip('同门×'+p.shared.size,'gold'):null,
     p.count?chip('传音 '+p.count+' 条','blue'):null,
     p.here?chip('同区','jade'):null,
     p.note?.text?chip('记','ink'):null)
-  const line=btn('bookLine',p.name+' · '+caption(p),()=>{
+  const line=btn('bookLine',p.name+' · '+badge.textContent+' · '+caption(p),()=>{
     opened=isOpen?'':p.id;edit='';redraw()
     const active=current?.list.querySelector('.bookOpen')
     active?.scrollIntoView({block:'nearest'})
   },h('span','bookHead',h('b','',p.name),badges),h('span','bookCaption',caption(p)))
   line.setAttribute('aria-expanded',String(isOpen))
-  return h('article','bookEntry'+(isOpen?' bookOpen':''),line,isOpen?profile(p,redraw):null)
+  const card=h('article','bookEntry'+(isOpen?' bookOpen':''),line,isOpen?profile(p,redraw):null)
+  card.dataset.peer=p.id
+  return card
 }
 export function mountRoster(root){
   const identity=S.me.id
@@ -128,25 +154,25 @@ export function mountRoster(root){
     }))
     const own=S.me.orgs||[],loaded=own.filter(o=>Array.isArray(S.detail.get(o.id)?.members))
     const location=tab==='here'?where(S.zone)+' · 角色所在地域':tab==='dm'?'已载入的双向传音 · 按最近往来排列':
-      tab==='notes'?'好感为个人自评 · 只在本页使用':'同门名册 '+loaded.length+'/'+own.length+' · 传音按已载入记录计数'
+      tab==='notes'?'手记不影响好感 · 只在本页使用':'同门名册 '+loaded.length+'/'+own.length+' · 好感按已见互动估算，点开看依据'
     info.textContent=location
     hint.textContent=drafts.size?'有手记尚未保存':dirty?'刷新前请导出手记':'手记仅留在本页'
     send.disabled=!notes.size||!S.epoch;receive.disabled=!S.me.id||!S.epoch
     const offset=list.scrollTop
-    const focusIndex=[...list.querySelectorAll('.bookLine')].indexOf(document.activeElement)
+    const focusId=document.activeElement?.closest('.bookEntry')?.dataset.peer
     const focused=list.contains(document.activeElement)
-    const text=query.trim()?'未找到匹配的道友。':tab==='notes'?'点开道友，写下手记或为好感打分。也可读入自己导出的手记。':tab==='dm'?'还没有能确认对方身份的传音。':tab==='here'?'当前没有其他可见的道友。':'尚未见到道友，稍后再来看看。'
+    const text=query.trim()?'未找到匹配的道友。':tab==='notes'?'点开道友即可写下手记。也可读入自己导出的手记。':tab==='dm'?'还没有能确认对方身份的传音。':tab==='here'?'当前没有其他可见的道友。':'尚未见到道友，稍后再来看看。'
     list.replaceChildren(...(shown.length?shown.map(p=>entry(p,render)):[empty(text)]))
     list.scrollTop=offset
-    if(focused)(list.querySelectorAll('.bookLine')[focusIndex]||list.querySelector('.bookOpen .bookLine'))?.focus({preventScroll:true})
+    if(focused)([...list.children].find(e=>e.dataset.peer===focusId)?.querySelector('.bookLine')||list.querySelector('.bookOpen .bookLine'))?.focus({preventScroll:true})
   }
   let last=''
   function update(){
     if(owner&&S.me.id!==owner){clear();root.replaceChildren(empty('角色已切换，请重新打开人物录。'));return}
     if(!owner)owner=S.me.id||''
     const ids=(S.me.orgs||[]).map(o=>o.id).sort((a,b)=>Number(a.startsWith('org_npc_'))-Number(b.startsWith('org_npc_')))
-    const key=ids.join(',')
-    if(last!==key){last=key;enqueue(ids,'roster',180000)}
+    const key=S.epoch+'#'+ids.join(',')
+    if(last!==key){last=key;enqueue(ids,'roster',180000);sampleCircles()}
     if(!edit)render()
   }
   current={root,list,search,update}

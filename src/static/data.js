@@ -25,7 +25,7 @@ function rememberRoutes(actor,epoch,entries){
 
 const reads=new Map(), scheduled=new Map()
 let stream, meDue=0, worldDue=0, lastOnline=0
-async function read(path) {
+async function read(path,optional=false) {
   if(S.guest&&path!=='world')return null
   const requestGeneration=generation,cacheKey=generation+'/'+path
   if(reads.has(cacheKey))return reads.get(cacheKey)
@@ -42,7 +42,7 @@ async function read(path) {
       S.bad.delete(path)
       return r
     }catch{
-      if(!path.startsWith('inspect'))S.bad.add(path)
+      if(!optional&&!path.startsWith('inspect'))S.bad.add(path)
       return null
     }finally{clearTimeout(timer);reads.delete(cacheKey)}
   })()
@@ -132,7 +132,7 @@ async function refreshWorld(){
   return true
 }
 function resetEpoch(){
-  generation++;directRoutes.clear()
+  generation++;directRoutes.clear();sampled.clear()
   for(const timer of scheduled.values())clearTimeout(timer)
   scheduled.clear()
   S.messages.clear();S.detail.clear();S.detailsAt.clear();S.names.clear();S.events=[];S.unread.clear()
@@ -263,6 +263,7 @@ function eventArrived(e){
   const ch=/^say_(room|dm|org|board)$/.exec(e.kind)?.[1]
   if(ch){
     if(!document.hidden)instantMessage(e,ch)
+    if(ch==='org'&&S.panel==='roster'&&e.ref?.org_id!==S.org)plan('sampleCircles',2400,sampleCircles)
     plan('ch-'+ch,320,()=>loadChannel(ch))
     plan('trailing-'+ch,10500,()=>loadChannel(ch))
   }
@@ -330,4 +331,33 @@ export function start(){
   })
   window.addEventListener('pagehide',()=>{stream?.close();stream=null})
   window.addEventListener('pageshow',e=>{if(e.persisted){connect();refresh(true)}})
+}
+
+// Roster reads are optional. Do not switch the selected channel, mark messages
+// read, add a poller, or let a failed group query affect the main status light.
+const sampled=new Map()
+let sampling=false
+export async function sampleCircles(){
+  if(sampling||S.guest||!S.epoch||!S.me.id||S.panel!=='roster'||document.hidden)return
+  const actor=S.me.id,epoch=S.epoch,gen=generation
+  const live=()=>gen===generation&&actor===S.me.id&&epoch===S.epoch&&S.panel==='roster'&&!document.hidden
+  const ids=(S.me.orgs||[]).map(o=>o.id).filter(id=>/^org_[\w-]{1,56}$/.test(id)&&!id.startsWith('org_npc_'))
+  sampling=true
+  try{
+    let reads=0
+    for(const id of ids){
+      if(!live()||reads===6)break
+      if(id===S.org||Date.now()-(sampled.get(id)||0)<180000)continue
+      sampled.set(id,Date.now());reads++
+      const v=await read('messages?channel=org&limit=50&org_id='+encodeURIComponent(id),true)
+      if(!live()){sampled.delete(id);break}
+      if(v?.data?.channel==='org'&&(!v.data.world_epoch||v.data.world_epoch===epoch)&&
+        (!v.data.org_id||v.data.org_id===id)&&Array.isArray(v.data.messages)&&S.me.orgs?.some(o=>o.id===id)){
+        const rows=v.data.messages.filter(m=>!m.anonymous&&m.channel==='org'&&(!m.org_id||m.org_id===id))
+        for(const row of rows)known(row)
+        emit('circleSample',{id,rows})
+      }
+      await new Promise(resolve=>setTimeout(resolve,2150))
+    }
+  }finally{sampling=false}
 }
