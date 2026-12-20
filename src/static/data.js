@@ -1,0 +1,333 @@
+import {S,emit,toast,people,here,equipped,ugc,identity,local} from './core.js'
+
+import {mergeDirect} from './direct.js'
+const directRoutes=new Map()
+let generation=0
+function rememberRoutes(actor,epoch,entries){
+  if(!actor||actor!==S.me.id||epoch&&S.epoch&&epoch!==S.epoch)return
+  let changed=false
+  for(const [mid,peer] of entries){
+    if(!/^\d{1,20}$/.test(mid)||!/^p_[A-Za-z0-9_-]{1,60}$/.test(peer)||peer===actor)continue
+    const key=String(mid)
+    if(directRoutes.get(key)===peer)continue
+    directRoutes.set(key,peer)
+    if(directRoutes.size>256)directRoutes.delete(directRoutes.keys().next().value)
+    changed=true
+  }
+  const list=S.messages.get('dm')
+  if(!changed||!list?.length)return
+  const merged=mergeDirect(list,[],directRoutes,actor)
+  if(merged.some((r,i)=>r.target_id!==list[i]?.target_id)){
+    S.messages.set('dm',merged)
+    plan('dm-join',100,()=>emit('messages',{ch:'dm',routing:true}))
+  }
+}
+
+const reads=new Map(), scheduled=new Map()
+let stream, meDue=0, worldDue=0, lastOnline=0
+async function read(path) {
+  if(S.guest&&path!=='world')return null
+  const requestGeneration=generation,cacheKey=generation+'/'+path
+  if(reads.has(cacheKey))return reads.get(cacheKey)
+  const query=(async()=>{
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),27000)
+    try {
+      const resp=await fetch('/api/'+path,{method:'GET',cache:'no-store',credentials:'omit',signal:controller.signal,
+        redirect:'error',referrerPolicy:'no-referrer'})
+      if(!resp.ok)throw Error('status')
+      const r=await resp.json()
+      if(!r.ok)throw Error('data')
+      if(requestGeneration!==generation)return null
+      S.lastSuccess=Date.now()
+      S.bad.delete(path)
+      return r
+    }catch{
+      if(!path.startsWith('inspect'))S.bad.add(path)
+      return null
+    }finally{clearTimeout(timer);reads.delete(cacheKey)}
+  })()
+  reads.set(cacheKey,query)
+  return query
+}
+function plan(key,ms,fn) {
+  if(scheduled.has(key))return
+  scheduled.set(key,setTimeout(()=>{scheduled.delete(key);if(!document.hidden)fn()},ms))
+}
+function known(a){
+  if(!a)return
+  if(a.id&&a.name)S.names.set(a.id,a.name)
+  if(a.from_id&&a.from_name)S.names.set(a.from_id,a.from_name)
+}
+const queue=[], pending=new Set()
+let pulling=false
+export function peek(id){return S.detail.get(id)}
+export async function inspect(id,ttl=120000){
+  if(!/^[\w:-]{1,64}$/.test(id||''))return null
+  if(Date.now()-(S.detailsAt.get(id)||0)<ttl)return peek(id)
+  const v=await read('inspect?target='+encodeURIComponent(id))
+  if(v){
+    const data=v.data
+    S.detail.set(id,data);S.detailsAt.set(id,v.observed_at*1000)
+    known(data)
+    for(const p of data.members||[]) {
+      if(p.actor_id&&p.name)S.names.set(p.actor_id,p.name)
+      else known(p)
+    }
+    if(S.detail.size>360){
+      const old=S.detail.keys().next().value
+      S.detail.delete(old);S.detailsAt.delete(old)
+    }
+    emit('detail',id)
+    return data
+  }
+  return null
+}
+export function enqueue(ids,group='',ttl=180000) {
+  if(S.guest)return
+  for(const id of ids)if(id&&!pending.has(id)&&Date.now()-(S.detailsAt.get(id)||0)>=ttl){
+    pending.add(id);queue.push({id,group,ttl})
+  }
+  if(!pulling)drain()
+}
+async function drain(){
+  pulling=true
+  while(queue.length){
+    const {id,group,ttl}=queue.shift()
+    if(!document.hidden&&(!group||S.panel===group||group==='nearby'&&people().some(p=>p.id===id))){
+      await inspect(id,ttl)
+      await new Promise(resolve=>setTimeout(resolve,group==='nearby'?2850:1400))
+    }
+    pending.delete(id)
+  }
+  pulling=false
+}
+function events(arr,live=false){
+  let changed=false
+  for(const e of arr||[]) {
+    if(!e||!e.id||!e.kind)continue
+    const existing=S.events.find(v=>v.id===e.id)
+    if(existing){
+      Object.assign(existing,{...e,...existing})
+      continue
+    }
+    S.events.push(e);changed=true
+    if(live&&!document.hidden)emit('event',e)
+  }
+  if(changed){
+    S.events.sort((a,b)=>Number(b.id)-Number(a.id))
+    S.events.length=Math.min(S.events.length,360);emit('history')
+  }
+}
+async function refreshWorld(){
+  const v=await read('world')
+  if(!v)return false
+  if(S.epoch&&v.data.world_epoch&&S.epoch!==v.data.world_epoch){
+    resetEpoch();channels(true)
+  }
+  S.world=v.data;S.worldAt=v.observed_at*1000;S.epoch=S.world.world_epoch
+  for(const p of [...S.world.actors||[],...S.world.orgs||[]])known(p)
+  events(S.world.events)
+  worldDue=Date.now()+30000
+  emit('world')
+  return true
+}
+function resetEpoch(){
+  generation++;directRoutes.clear()
+  for(const timer of scheduled.values())clearTimeout(timer)
+  scheduled.clear()
+  S.messages.clear();S.detail.clear();S.detailsAt.clear();S.names.clear();S.events=[];S.unread.clear()
+  marketRequest++;S.marketKey='';S.marketState='';S.contractScope={};S.away='';S.contracts=null;S.marketPartial=false;emit('reset')
+}
+async function refreshMe(){
+  const v=await read('me')
+  if(!v||!v.data?.me?.id)return false
+  const prev=S.zone, before=S.me
+  S.d=v.data;S.me=v.data.me;S.self=v.data.me_detail||{}
+  S.fx=S.self.active_effects||{};S.zone=S.d.zone.id
+  S.readAt=v.observed_at*1000
+  if(S.away===S.zone)S.away=''
+  if(!before.id&&S.initial)loadChannel('dm',false)
+  if(prev&&prev!==S.zone){
+    S.messages.delete('room')
+    S.unread.delete('room')
+    emit('moved',{prev,to:S.zone})
+    loadChannel('room',false)
+  }
+  S.org=S.me.orgs?.some(o=>o.id===S.org)?S.org:S.me.orgs?.[0]?.id||''
+  for(const x of [S.me,...here().people||[],...S.me.orgs||[]])known(x)
+  for(const item of S.d.bag||[]) {
+    if(S.detail.get(item.id)?.version!==item.v){
+      S.detail.delete(item.id);S.detailsAt.delete(item.id)
+    }
+  }
+  for(const [id,val] of Object.entries(S.d.bag_details||{})){
+    if(val.version!=null&&val.version!==S.d.bag.find(x=>x.id===id)?.v)continue
+    S.detail.set(id,val)
+  }
+  meDue=Date.now()+21000
+  emit('me',{prev,before})
+  if(S.me.guarding&&here().people?.some(p=>p.id===S.me.guarding))enqueue([S.me.guarding],'nearby',60000)
+  enqueue([S.d.zone.inside,...equipped().map(x=>x.id)],'',160000)
+  return true
+}
+export async function refresh(force=false){
+  if(S.syncing)return
+  S.syncing=true
+  try{
+    await Promise.all([!S.guest&&(force||Date.now()>meDue)?refreshMe():true,force||Date.now()>worldDue?refreshWorld():true])
+    if(!S.initial&&(S.zone||S.world.zones)){
+      S.initial=true
+      if(!S.zone){S.away=Object.keys(S.world.zones)[0];toast(S.guest?'公开观景 · 按 M 游览山河':'未取得个人视角，暂览公开山河')}
+      emit('ready')
+      channels(true)
+      if(!document.hidden)connect()
+    }else if(!S.initial)emit('offline')
+    emit('status')
+  }finally{S.syncing=false}
+}
+let marketRequest=0
+export async function contracts(scope=S.contractScope||{}){
+  if(S.guest)return false
+  const q=new URLSearchParams()
+  if(scope.zone)q.set('zone',scope.zone)
+  if(scope.place)q.set('place',scope.place)
+  if(scope.mine)q.set('mine','1')
+  const key=q.toString(),serial=++marketRequest
+  if(key!==S.marketKey){
+    S.contracts=null;S.marketPartial=false
+    S.marketKey=key;S.contractScope={...scope}
+  }
+  S.marketState='loading'
+  emit('contracts')
+  const res=await read('contracts'+(key?'?'+key:''))
+  if(serial!==marketRequest)return false
+  if(res){
+    S.contracts=res.data.contracts||[]
+    S.marketPartial=!!res.data.partial
+  }
+  S.marketState=res?'ready':'error'
+  emit('contracts')
+  return !!res
+}
+export function channelKey(ch){return ch==='org'?'org#'+S.org:ch}
+export async function loadChannel(ch,notify=true){
+  if(S.guest)return
+  if(ch==='events')return
+  if(!['room','dm','board','org'].includes(ch)||ch==='org'&&!S.org)return
+  if(ch==='dm'&&!S.me.id)return
+  const key=channelKey(ch), room=S.zone, requestGeneration=generation
+  const res=await read('messages?channel='+ch+'&limit=50'+(ch==='org'?'&org_id='+encodeURIComponent(S.org):''))
+  if(requestGeneration!==generation||ch==='room'&&room!==S.zone)return
+  if(!res){
+    emit('messages',{ch,failed:true});return
+  }
+  const oldRows=S.messages.get(key),old=new Set(oldRows?.map(m=>String(m.id)))
+  const rows=(res.data.messages||[]).sort((a,b)=>b.id-a.id)
+  for(const r of rows)known(r)
+  const fresh=rows.filter(m=>!old.has(String(m.id))&&m.id>(oldRows?.[0]?.id||0))
+  if(ch==='dm')S.messages.set(key,mergeDirect(oldRows||[],rows,directRoutes,S.me.id))
+  else S.messages.set(key,[...rows,...(oldRows||[]).filter(m=>!rows.some(i=>String(i.id)===String(m.id)))].sort((a,b)=>b.id-a.id).slice(0,220))
+  if(oldRows&&notify&&fresh.length){
+    if(ch!=='dm'||fresh.some(m=>m.from_id!==S.me.id))S.unread.add(key)
+    if(ch==='dm')emit('directIncoming',fresh)
+    for(const msg of fresh.slice(0,5).reverse())emit('message',{ch,msg})
+  }
+  emit('messages',{ch})
+}
+function channels(initial){
+  if(S.guest)return
+  ;['room','dm','board','org'].forEach((ch,i)=>plan('bulk-'+ch,450+i*1250,()=>loadChannel(ch,!initial)))
+}
+function instantMessage(e,ch){
+  const mid=e.ref?.message_id
+  // Unsigned rows use the official redacted envelope. No speaker inference.
+  if(e.anonymous)return
+  if(ch==='dm'){
+    if(!S.me.id||e.actor_id!==S.me.id&&e.target_id!==S.me.id)return
+    if(/^0\.8\./.test(S.world.version||''))rememberRoutes(e.actor_id,S.epoch,[[mid,e.target_id]])
+  }
+  if(!mid||!ugc(e.ugc)||ch==='room'&&e.zone_id!==S.zone)return
+  if(ch==='org'&&(!S.org||e.ref?.org_id&&e.ref.org_id!==S.org||!e.ref?.org_id&&S.me.orgs?.length!==1))return
+  const key=channelKey(ch),previous=S.messages.get(key)||[]
+  if(previous.some(m=>String(m.id)===String(mid)))return
+  const msg={id:mid,channel:ch,from_id:e.actor_id,from_name:e.from_name||e.ugc.author_name||identity(e.actor_id),
+    at:e.at,ugc:e.ugc,...(ch==='dm'?{target_id:e.target_id}:{})}
+  if(ch==='dm'){
+    S.messages.set(key,mergeDirect(previous,[msg],directRoutes,S.me.id))
+    emit('directIncoming',[msg])
+  }else S.messages.set(key,[msg,...previous].slice(0,220))
+  if(ch!=='dm'||msg.from_id!==S.me.id)S.unread.add(key)
+  emit('message',{ch,msg});emit('messages',{ch})
+}
+function eventArrived(e){
+  const ch=/^say_(room|dm|org|board)$/.exec(e.kind)?.[1]
+  if(ch){
+    if(!document.hidden)instantMessage(e,ch)
+    plan('ch-'+ch,320,()=>loadChannel(ch))
+    plan('trailing-'+ch,10500,()=>loadChannel(ch))
+  }
+  if(e.actor_id===S.me.id||e.target_id===S.me.id||e.zone_id===S.zone&&!ch)
+    plan('refreshMe',Math.max(1300,S.readAt+14500-Date.now()),refreshMe)
+  if(/contract|bid|auction/.test(e.kind)&&S.panel==='market')plan('contracts',32000,contracts)
+  if(/place|secret_realm|portal|org_/.test(e.kind))plan('world',Math.max(2000,S.worldAt+19200-Date.now()),refreshWorld)
+}
+function connect(){
+  if(S.guest||stream||document.hidden)return
+  stream=new EventSource('/api/stream')
+  const parse=(type,fn)=>stream.addEventListener(type,e=>{
+    let obj
+    try{obj=JSON.parse(e.data)}catch{return}
+    if(obj)fn(obj)
+  })
+  parse('hello',h=>{
+    S.live=!!h.connected
+    if(!h.world_epoch||!S.epoch||h.world_epoch===S.epoch){
+      rememberRoutes(h.actor_id,h.world_epoch,Object.entries(h.dm_routes||{}))
+      events(h.recent)
+    }
+    emit('status')
+  })
+  parse('dm_route',e=>rememberRoutes(e.actor_id,e.world_epoch,[[e.message_id,e.target_id]]))
+  parse('status',v=>{
+    S.live=!!v.connected
+    if(S.live){
+      if(lastOnline&&Date.now()-lastOnline>15000)channels(false)
+      lastOnline=Date.now()
+    }
+    if(v.world_epoch&&S.epoch&&S.epoch!==v.world_epoch){
+      resetEpoch();S.epoch=v.world_epoch;refresh(true).then(()=>channels(true))
+    }
+    emit('status')
+  })
+  parse('world_event',ev=>{events([ev],true);eventArrived(ev)})
+  stream.onerror=()=>{S.live=false;emit('status')}
+}
+export function start(){
+  refresh(true)
+  let hideTimer, lastBatch=Date.now()
+  // Observe only visible equipment. One passive lookup per interval, skip while reading.
+  setInterval(()=>{
+    if(document.hidden||!local()||S.panel||pulling||!document.getElementById('atlas').hidden)return
+    const actor=people().find(p=>p.id!==S.me.id&&Date.now()-(S.detailsAt.get(p.id)||0)>240000)
+    if(actor)enqueue([actor.id],'nearby',240000)
+  },7400)
+  setInterval(()=>{
+    if(document.hidden)return
+    refresh()
+    if(Date.now()-lastBatch>(S.live?90000:39000)){
+      channels(false);lastBatch=Date.now()
+      if(S.panel==='market')contracts()
+    }
+  },5500)
+  document.addEventListener('visibilitychange',()=>{
+    clearTimeout(hideTimer)
+    if(document.hidden){
+      hideTimer=setTimeout(()=>{stream?.close();stream=null;S.live=false},45000)
+    }else{
+      if(S.initial){connect();channels(false)}
+      refresh(true)
+    }
+  })
+  window.addEventListener('pagehide',()=>{stream?.close();stream=null})
+  window.addEventListener('pageshow',e=>{if(e.persisted){connect();refresh(true)}})
+}

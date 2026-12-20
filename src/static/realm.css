@@ -1,0 +1,179 @@
+/* 星枢新纪 · 从四境总图深入一境 */
+#atlas{--edge:clamp(18px,2.2vw,50px);--strip:clamp(275px,23vw,362px);gap:12px 18px;
+  background:linear-gradient(180deg,#03131ee0,#061e3094 13%,#081b2b45 54%,#031928b9 95%),url(art/atlas.webp) center/cover}
+#atlas .mapHeading{gap:14px}
+.mapHeading .orb{flex:none}
+#atlas .mapTitle{display:grid;grid-template-columns:auto auto;align-items:center;gap:0 18px;flex:none}
+#atlas .mapTitle small{font:12px/1.4 var(--kai);letter-spacing:.13em}
+#atlas .mapTitle h1{font-size:clamp(29px,2.45vw,46px);line-height:1.15}
+#atlas .domainPicker{grid-column:2;grid-row:1/3;align-self:center;width:119px;border-color:#dac79261;color:var(--paper);min-height:34px;font:15px var(--kai);padding:5px 7px}
+.realmTabs{display:flex;justify-content:space-between;gap:3px;align-self:center;border-left:1px solid #ab957557;border-right:1px solid #ab957557;flex:1;max-width:525px;padding-inline:9px}
+.realmTab{color:#dfe6d9;white-space:nowrap;padding:9px 6px;display:flex;align-items:center;justify-content:center;gap:6px;
+  font:18px/1.3 var(--kai);text-shadow:0 1px 2px #010e13;flex:1;position:relative}
+.realmTab small{font:12px Georgia;color:#b1c2bd}
+.realmTab:hover,.realmTab.active,.realmTab.active small{color:#ffe1a5}
+.realmTab.active{background:radial-gradient(ellipse at 50% 125%,#fcc47435,transparent 80%)}
+.realmTab.active:after{content:"";position:absolute;bottom:0;height:2px;left:8%;right:8%;background:linear-gradient(90deg,transparent,#edcd92,transparent)}
+#atlas .layers{gap:15px;padding:10px 16px}
+#atlas .legend{font-size:16px;gap:6px}
+#atlas .legend i{width:16px}
+#atlas .legend.heat i,#atlas .legend.sect i{width:8px}
+#atlas .mapScroll{border-block:1px solid #cfbd912b;cursor:grab;overscroll-behavior:contain;touch-action:pan-x pan-y;isolation:isolate;
+  background:radial-gradient(ellipse at center,#0424380c,#0116235e 95%);border-radius:3px}
+#atlas .mapScroll.dragging,#atlas .mapScroll.dragging *{cursor:grabbing}
+#atlas .geoSurface{min-height:0;min-width:0;max-width:none;max-height:none;user-select:none}
+#atlas .mapNode{translate:-50% -7px;gap:1px;isolation:auto}
+#atlas .mapNode .geoDot{width:30px;height:10px}
+#atlas .mapNode .geoDot img{height:36px;width:42px;bottom:3px;object-fit:contain}
+#atlas .mapName{font:14px/1.25 var(--kai);gap:4px;padding:2px 6px;background:linear-gradient(90deg,transparent,#041c29ef 11%,#031a27f5 89%,transparent);color:var(--paper)}
+#atlas .mapName small{font:12px Georgia;color:var(--light)}
+#atlas .mapName:before{width:4px;height:4px;box-shadow:0 0 5px var(--light)}
+#atlas .mapNode.chosen .mapName,#atlas .mapNode:hover .mapName{color:#ffdf97}
+#atlas .mapNode.chosen .geoDot img{transform:translateY(-2px) scale(1.12)}
+#atlas .mapNode .herePin{left:calc(50% + 9px);top:-30px;width:25px;height:25px;background:#092b38}
+#atlas .mapNode .geoLord{padding:1px 5px;font-size:11px;white-space:nowrap}
+#atlas .detailed .mapNode{translate:-50% -10px}
+#atlas .detailed .mapNode .geoDot{width:46px;height:16px}
+#atlas .detailed .mapNode .geoDot img{height:66px;width:75px;bottom:4px}
+#atlas .detailed .mapName{gap:5px;font-size:17px;padding:3px 9px}
+#atlas .detailed .geoLord{font-size:13px;padding-inline:10px}
+#atlas .detailed .mapNode .herePin{width:34px;height:34px;left:calc(50% + 17px);top:-44px}
+#atlas .mapNode .omen{top:-34px;left:calc(50% - 42px);font-size:11px}
+#atlas .mapFoot{display:flex;gap:15px;align-items:center;padding:0 2px;font-size:15px}
+.chartScale{margin-left:auto;display:flex;align-items:center;gap:1px;border:1px solid var(--rule);border-radius:24px;background:#031a27b0;padding:2px 6px}
+.chartScale button{padding:3px 6px;min-width:28px;min-height:28px;display:flex;gap:5px;align-items:center;justify-content:center;border-radius:20px}
+.chartScale button:nth-child(2){font:13px Georgia;min-width:47px}
+.chartScale button:last-child{border-left:1px solid var(--rule);border-radius:0 20px 20px 0;padding-inline:11px}
+.chartScale button:hover{color:white;background-color:#bdd8cb1a}
+#atlas .gazette{align-self:stretch;background:linear-gradient(150deg,#0d3341ee,#061c28ee);border-color:#dcc08670;display:flex;flex-direction:column;scroll-padding-bottom:70px}
+#atlas .gazette .picture{height:clamp(110px,19vh,220px);flex:none}
+#atlas .folio{padding:5px 18px 10px;flex:1}
+#atlas .mapCosts{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--jade);margin:3px 0 10px}
+.mapCosts>span{border-left:1px solid #a6d8c83d;padding-left:9px}
+#atlas .geoNumbers b{font-size:19px}
+#atlas .geoNumbers small{margin-left:4px;font-size:12px}
+#atlas .atlasActions{padding:12px 18px 15px;background:linear-gradient(transparent,#071f2b 15%,#071f2b)}
+.routeList{font:14px/1.8 var(--kai);color:#e5c78d}
+#atlas .gazette .chip.mini{font-size:13px}
+@media(max-width:1270px){
+  #atlas{gap:10px 13px}
+  #atlas .mapTitle{gap:0 8px}
+  #atlas .mapTitle h1{font-size:28px}
+  #atlas .domainPicker{width:111px;font-size:14px}
+  #atlas .mapHeading{gap:9px}
+  #atlas .layers{gap:10px;padding:9px 10px}
+  #atlas .legend{font-size:14px;gap:4px}
+  #atlas .legend i{width:12px}
+  #atlas .realmTabs{padding:0 4px}
+  #atlas .realmTab{font-size:16px;gap:3px;padding-inline:4px}
+  #atlas .mapFoot .subtle{display:none}
+}
+@media(min-width:881px) and (max-width:1050px){
+  #atlas .mapTitle{grid-template-columns:auto}
+  #atlas .mapTitle small{display:none}
+  #atlas .domainPicker{grid-column:auto;grid-row:2;font-size:13px;min-height:25px}
+  #atlas .mapTitle h1{font-size:24px;line-height:1.4}
+}
+@media(max-width:880px){
+  #atlas{display:flex;flex-direction:column;padding:15px 12px 12px;gap:8px}
+  #atlas .mapHeading{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 6px}
+  #atlas .mapTitle{display:flex;justify-content:flex-start;flex-direction:row;gap:12px}
+  #atlas .mapTitle h1{font-size:26px;white-space:nowrap}
+  #atlas .mapTitle small{display:none}
+  #atlas .domainPicker{width:112px;min-height:30px;font-size:14px}
+  #atlas .mapHeading .orb{grid-column:2;grid-row:1;width:31px;height:31px;margin:0}
+  #atlas .realmTabs,#atlas .layers{grid-column:1/-1;max-width:none;min-width:0;border:0}
+  #atlas .realmTabs{grid-row:2;height:31px}
+  #atlas .realmTab{gap:4px;padding:4px 2px;font-size:16px}
+  #atlas .realmTab small{font-size:11px}
+  #atlas .layers{order:initial;grid-row:3;padding:5px 8px}
+  #atlas .legend{font-size:13px}
+  #atlas .detailed .mapNode .geoDot img{height:49px;width:54px}
+  #atlas .detailed .mapName{font-size:14px;gap:4px;padding:2px 7px}
+  #atlas .detailed .mapNode .geoDot{width:38px;height:15px}
+  #atlas .mapFoot{order:2;gap:10px;font-size:12px}
+  #atlas .mapScroll{flex:1;min-height:95px}
+  #atlas .mapFoot .goldText{display:none}
+  #atlas .gazette{order:3;display:block;max-height:34dvh;min-height:147px;scroll-padding-bottom:50px}
+  #atlas .gazette .picture{width:40%;height:100px;object-fit:cover;mask-image:linear-gradient(110deg,transparent,black 52%);float:right}
+  #atlas .folio{padding:11px 14px 8px}
+  #atlas .mapCosts{gap:6px;font-size:11px;flex-wrap:wrap}
+  #atlas .mapCosts>span{padding-left:5px}
+  #atlas .folio h2{font-size:25px}
+  #atlas .folio .titleRow{justify-content:flex-start}
+  #atlas .atlasActions{padding:9px 14px}
+  .chartScale{padding:1px 3px}
+  .chartScale button{min-width:24px;min-height:23px;padding:3px}
+  .chartScale button:last-child{padding-inline:8px}
+}
+@media(max-width:380px){#atlas .mapFoot .dangerText,#atlas .mapFoot .safeText{display:none}#atlas .realmTab{font-size:14px}}
+@media(max-height:550px) and (orientation:landscape){
+  #atlas{display:grid;grid-template-columns:minmax(0,1fr) 238px;grid-template-rows:auto minmax(0,1fr) auto;padding:9px 13px;gap:5px 9px}
+  #atlas .mapHeading{display:flex;flex-wrap:nowrap;gap:6px}
+  #atlas .mapTitle small,#atlas .mapTitle h1,#atlas .realmTab small,#atlas .mapFoot .goldText{display:none}
+  #atlas .legend{font-size:12px}#atlas .legend i{display:none}
+  #atlas .domainPicker{grid-row:auto;min-height:28px}
+  #atlas .realmTabs{gap:0;padding-inline:0}
+  #atlas .realmTab{font-size:14px;padding:3px}
+  #atlas .layers{gap:9px;max-width:182px;padding:6px 9px}
+  #atlas .gazette{max-height:100%;min-height:0}
+  #atlas .mapHeading .orb{width:29px;height:29px}
+  #atlas .gazette .picture{height:80px}
+  #atlas .mapFoot{font-size:12px}
+}
+
+/* 0.9 – handbooks & merchant counters */
+.artScores{display:grid;grid-template-columns:repeat(2,1fr);gap:6px 14px;margin-bottom:8px}
+.artScore{padding:7px 10px;background:linear-gradient(104deg,#68ad9960 -270%,#4567610d);border-left:1px solid #97c9b968}
+.artScore .titleRow{color:#f9e5bd;font:500 17px/1.6 var(--serif);font-variant-numeric:tabular-nums}
+.artScore .titleRow strong{font-weight:500}
+.artScore .titleRow b{color:#a4ddcf}
+.lesson .chips{margin-top:12px}
+.lesson .desc{color:#d3e6d9}
+.merchantLink .thumb{width:63px;height:45px;object-fit:contain;flex:none}
+.merchantLink small,.priceLine small{display:block}
+#shelf .shopTables{font-variant-numeric:tabular-nums;margin-top:6px}
+.priceLine{display:grid;grid-template-columns:minmax(0,1fr) 17% 17%;align-items:center;gap:5px;padding:9px 5px;border-bottom:1px solid var(--hair);color:#ebdfce;font-size:14px;overflow-wrap:anywhere}
+.priceLine>:nth-child(n+2){text-align:right}
+.priceLine>b{color:#fde1ac}
+.priceLine>span:last-child{color:#a7dbc9}
+.priceLine.columns{font-size:12px;color:#cec7b6}
+.shopTables+.block{margin-bottom:20px}
+#shelf .merchantLink:focus-visible{outline-offset:-2px}
+
+/* The lithograph and the route canvas travel together when the user pans. */
+#atlas .geoSurface{
+  --sheet:100% 100%;--origin:center;
+  background:radial-gradient(ellipse at center,#04142108 26%,#011a2959 82%,#031421af),
+    linear-gradient(165deg,rgba(1,19,35,.54),rgba(9,21,27,.43) 46%,rgba(1,24,39,.47)),
+    url(art/fourlands.webp) var(--origin)/var(--sheet) no-repeat;
+  box-shadow:inset 0 0 57px #021824ba;
+}
+#atlas .geoSurface[data-realm=north]{--sheet:125% 270%;--origin:12% top}
+#atlas .geoSurface[data-realm=south]{--sheet:162% 221%;--origin:12% bottom}
+#atlas .geoSurface[data-realm=central]{--sheet:164% 210%;--origin:5% 50%}
+#atlas .geoSurface[data-realm=east]{--sheet:221% 169%;--origin:right 47%}
+#atlas .geoDot img{filter:drop-shadow(0 3px 4px #030e19c9)}
+#atlas .mapName{background:linear-gradient(90deg,transparent,#021822f7 8%,#041a26f5 91%,transparent);text-shadow:0 1px 3px #06151d}
+#atlas .mapNode.chosen .mapName,#atlas .mapNode.along .mapName{color:#ffe5a6}
+
+/* Six rings · keep the two scopes independent of local title search. */
+#atlas .realmTab.frontier{color:#85e3d6}
+#atlas .realmTab.frontier.active{color:#ffe1a5}
+#atlas .realmTabs{min-width:0}
+.marketScope{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto auto;gap:6px;align-items:center;margin:12px 0 8px}
+.marketScope .select{min-width:0;width:100%;padding-inline:7px;text-overflow:ellipsis}
+.marketScope .chip{white-space:nowrap;padding:7px 10px}
+.marketScope button:disabled{opacity:.42;cursor:default}
+.marketScope .chip.active{color:#15302b;background:#a3e1c9;border-color:#a3e1c9}
+.restock{display:inline-block;font:13px/1.5 Georgia,serif;font-variant-numeric:tabular-nums;color:#96eacb;white-space:nowrap;letter-spacing:.04em}
+.listAction .restock{margin-left:9px}
+.poolWarning{margin:9px 0;padding:8px 10px;border-left:2px solid #eead7c;color:#ffd2a4;background:#d06a3921}
+@media(max-width:1060px) and (min-width:881px),(max-width:405px){
+ #atlas .realmTab small{display:none}
+ #atlas .realmTabs{padding-inline:0}
+}
+@media(max-width:540px){
+ .marketScope{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .marketScope .chip{min-height:32px}
+}

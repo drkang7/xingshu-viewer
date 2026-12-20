@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a202b">
+<title>星枢仙界 · 星枢观景台</title>
+<link rel="icon" href="/static/art/daoSeal.webp" type="image/webp">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/panels.css">
+<link rel="stylesheet" href="/static/direct.css">
+<link rel="stylesheet" href="/static/realm.css">
+<link rel="stylesheet" href="/static/appearance.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<main id="scene" aria-label="星枢观景台 · 拖曳漫游，滚轮缩放">
+  <div id="painting"></div>
+  <canvas id="light"></canvas>
+  <canvas id="souls"></canvas>
+  <canvas id="effects"></canvas>
+  <div id="wings"></div>
+  <div id="glass"></div>
+  <div id="sights" class="hud"></div>
+  <div id="bubbles" class="hud"></div>
+  <div id="interlude"></div>
+</main>
+<div id="hud" class="hud">
+  <header id="vitals">
+    <button id="face" aria-label="查看本尊灵枢" title="本尊灵枢 · I"><img src="/static/art/daoSeal.webp" alt=""><i id="signal"></i></button>
+    <button id="values" title="查看完整灵枢">
+      <span class="nameplate"><strong id="name">星枢仙界</strong><em id="rank"></em></span>
+      <span class="qiline"><span>修为</span><b id="qi">候灵</b><small id="rate"></small></span>
+      <span class="progress"><i id="qibar"></i></span>
+      <span class="ministats" id="stats"></span>
+    </button>
+    <div id="buffs"></div>
+  </header>
+  <section id="place">
+    <button id="location" title="展开此域风物志">
+      <span id="district">星枢观景台</span>
+      <strong id="region"></strong>
+      <span id="where"></span>
+    </button>
+    <button id="home" hidden>回到本尊</button>
+  </section>
+  <nav id="utility" aria-label="观景设置">
+    <button id="clock" class="capsule" title="天时与花瓣 · T" aria-label="天时与花瓣"><span id="sunIcon"></span><span><b id="period"></b><small id="time"></small></span></button>
+    <div class="orbs">
+      <button id="petals" class="orb" aria-label="花瓣飘落" title="花瓣飘落 · Y"></button>
+      <button id="audio" class="orb" aria-label="开启音景" title="音景 · V"></button>
+      <button id="pure" class="orb" aria-label="纯净赏景" title="纯净赏景 · H"></button>
+      <button id="help" class="orb" aria-label="观景指南" title="观景指南 · ?"></button>
+    </div>
+    <button id="costume" hidden title="观景装扮 · D">观景装扮</button>
+    <span id="linkstate">静候天音</span>
+  </nav>
+  <div id="popover" hidden></div>
+  <nav id="lens" aria-label="镜头">
+    <button id="look" class="orb" title="切换第一人称 · F" aria-label="第一人称"></button>
+    <button id="center" class="orb" title="聚焦本尊 · 空格" aria-label="聚焦本尊"></button>
+    <button id="nearby" class="orb" title="在场众生与地标 · N" aria-label="附近"></button>
+    <button id="tags" class="orb" title="显示或收起名签 · L" aria-label="名签"></button>
+  </nav>
+  <aside id="jade" aria-label="传音玉简匣">
+    <div class="jade-head"><nav id="channels" aria-label="消息频道"></nav><button id="expandChat" aria-label="展开玉简匣" title="展开玉简匣 · C"></button></div>
+    <div id="letters"></div>
+    <div id="chatActions"></div>
+  </aside>
+  <nav id="nav" aria-label="百宝乾坤阁"></nav>
+  <button id="mobileBag" hidden>乾坤阁</button>
+  <div id="peek" hidden></div>
+</div>
+<div id="tip" class="hud" role="tooltip" hidden></div>
+<section id="atlas" aria-label="山河星图" hidden></section>
+<section id="shelf" class="panel" aria-label="百宝乾坤阁" hidden></section>
+<section id="mail" class="panel" aria-label="传音玉简" hidden></section>
+<div id="modal" hidden></div>
+<div id="notice" role="status" aria-live="polite"></div>
+<div id="intro"><div class="sigil">星</div><h1>星枢仙界</h1><p id="loading">正循天光，望入山河</p><button id="retry" hidden>重连</button></div>
+<noscript>请允许本地观景台运行 JavaScript。</noscript>
+</body>
+</html>

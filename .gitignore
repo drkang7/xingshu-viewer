@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.zip
+*.exe
+.xian*/
+profile.json
+*.local
+.viewer_url
+*.log
