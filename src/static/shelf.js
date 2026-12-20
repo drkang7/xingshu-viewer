@@ -508,7 +508,7 @@ function examine(){
   }else if(person){
     body.append(section('道友灵息',row('境界',item.realm),row('所在',room?.name||(item.zone_id?where(item.zone_id):inZone?where():'未公开')),
       row('灵根',item.root),row('煞气',item.sha),row('敛息',item.veiled?'气息隐匿':'未见标记'),
-      item.gender_label?row('外显',item.gender_label):null,
+      art==='veil'?row('外显','无相 · 容貌隐匿'):item.gender_label?row('外显',item.gender_label):null,
       item.orgs?.length?row('宗门',item.orgs.map(o=>o.name+' · '+o.title).join('、')):null,
       row('外显穿戴',item.equipped_visible?.map(x=>x.display_name).join('、')||'未见公开穿戴')))
     if(item.id===COMPANION&&bond())body.append(tag('小周天已成','blue'))

@@ -1,6 +1,6 @@
 import {S,h,btn,field,on,emit,empty,plain,toast,where} from './core.js'
-import {observe,observeOrg,resetEvidence} from './affinity.js'
-import {enqueue,sampleCircles} from './data.js'
+import {observe,observeOrg,resetEvidence,archiveStatus,hydrate} from './affinity.js'
+import {enqueue,sampleCircles,readArchive} from './data.js'
 import {contacts,sections,subset,packNotes,unpackNotes} from './roster.js'
 
 const notes=new Map(),drafts=new Map()
@@ -62,7 +62,7 @@ function chip(text,type=''){
 }
 function caption(p){
   return [p.realm,p.links[0]?.name,p.links[0]?.title,p.links.length>1?'另 '+(p.links.length-1)+' 家':'',
-    p.here?'同区':'',p.count?'传音 '+p.count+' 条':'',p.reason.has('守护中')?'守护中':'',!p.here&&!p.links.length&&!p.count&&!p.reason.has('守护中')?p.hints[0]:''].filter(Boolean).join(' · ')||p.id
+    p.here?'同区':'',p.total?'传音 '+p.total+' 条':'',p.reason.has('守护中')?'守护中':'',!p.here&&!p.links.length&&!p.count&&!p.reason.has('守护中')?p.hints[0]:''].filter(Boolean).join(' · ')||p.id
 }
 function writer(p,redraw){
   const n=drafts.get(p.id)||{text:p.note?.text||''}
@@ -86,7 +86,7 @@ function reasoning(a){
   return h('div','affReason',
     h('div','affTitle',h('b','','好感估算 '+a.score+' / 100'),h('span','',a.label)),
     a.parts.map(item=>h('div','affStep',h('span','',item.label),h('b',item.value<0?'cost':'',item.value>0?'+'+item.value:String(item.value)))),
-    h('small','','以 50 为中性起点，近期往来权重更高。只看本页已见记录，满分 100。'))
+    h('small','','以 50 为中性起点，近期往来权重更高。历史互动长期保留，满分 100。'))
 }
 function profile(p,redraw){
   const commands=h('div','bookCommands')
@@ -98,7 +98,8 @@ function profile(p,redraw){
     area?.focus({preventScroll:true});area?.scrollIntoView({block:'nearest'})
   }))
   return h('div','bookProfile',
-    h('div','bookId',p.id,p.count?'　收到 '+(p.count-p.out)+' · 发出 '+p.out:''),
+    h('div','bookId',p.id,p.count?'　可回看 · 收 '+(p.count-p.out)+' · 发 '+p.out:''),
+    p.total>p.count?h('div','bookRole','累计传音 '+p.total+' 条 · 历史只存互动摘要'):null,
     reasoning(p.affinity),
     p.links.map(o=>h('div','bookRole',o.name,' · ',o.title)),
     p.note?.text&&edit!==p.id?h('p','bookNote',p.note.text):null,
@@ -111,7 +112,7 @@ function entry(p,redraw){
   badge.title=a?'基于已见互动估算 · '+a.label:'暂缺可核实的互动'
   const badges=h('span','bookBadges',badge,
     p.shared.size?chip('同门×'+p.shared.size,'gold'):null,
-    p.count?chip('传音 '+p.count+' 条','blue'):null,
+    p.total?chip('传音 '+p.total+' 条','blue'):null,
     p.here?chip('同区','jade'):null,
     p.note?.text?chip('记','ink'):null)
   const line=btn('bookLine',p.name+' · '+badge.textContent+' · '+caption(p),()=>{
@@ -153,9 +154,10 @@ export function mountRoster(root){
       return b
     }))
     const own=S.me.orgs||[],loaded=own.filter(o=>Array.isArray(S.detail.get(o.id)?.members))
-    const location=tab==='here'?where(S.zone)+' · 角色所在地域':tab==='dm'?'已载入的双向传音 · 按最近往来排列':
-      tab==='notes'?'手记不影响好感 · 只在本页使用':'同门名册 '+loaded.length+'/'+own.length+' · 好感按已见互动估算，点开看依据'
-    info.textContent=location
+    const location=tab==='here'?where(S.zone)+' · 角色所在地域':tab==='dm'?'累计传音 · 仅能回看已载入的正文':
+      tab==='notes'?'手记不影响好感 · 只在本页使用':'名册 '+loaded.length+'/'+own.length+' · 好感估算 · 已接入本机存档'
+    const state=archiveStatus(S)
+    info.textContent=state==='offline'?'本地存档暂不可用 · 仅显示已知互动':state==='loading'?'正在核对本地互动记录…':location
     hint.textContent=drafts.size?'有手记尚未保存':dirty?'刷新前请导出手记':'手记仅留在本页'
     send.disabled=!notes.size||!S.epoch;receive.disabled=!S.me.id||!S.epoch
     const offset=list.scrollTop
@@ -173,6 +175,9 @@ export function mountRoster(root){
     const ids=(S.me.orgs||[]).map(o=>o.id).sort((a,b)=>Number(a.startsWith('org_npc_'))-Number(b.startsWith('org_npc_')))
     const key=S.epoch+'#'+ids.join(',')
     if(last!==key){last=key;enqueue(ids,'roster',180000);sampleCircles()}
+    hydrate(S,readArchive).then(changed=>{
+      if(changed&&current?.root===root&&root.isConnected&&!edit)render()
+    })
     if(!edit)render()
   }
   current={root,list,search,update}

@@ -49,7 +49,7 @@ export function paintPortrait({rig,base,lights,W,H,view,arts,ids,t,zoom=0,panX=0
   for(const p of characters){
     const {art,x,y,h,mode,phase,col}=p
     const flip=art==='whale'&&mode===1||art.startsWith('hero')&&mode===3?-1:1
-    const origin=(mode===3?-.093:.121),eye=flip*(art==='whale'?-.093:art.startsWith('hero')?.121:0)
+    const origin=(mode===3?-.093:.121),eye=flip*(art==='veil'?.026:art==='whale'?-.093:art.startsWith('hero')?.121:0)
     const cx=x+(origin-eye)*h+(1-entry)*h*(mode===3?.06:-.06),cy=y-h*.5
     const body={art,flip,x:cx,y:cy,h,mode,actorId:mode===3?ids[1]:ids[0],glow:.022}
     gleam(base,cx,cy,h*.54,h*.59,col,.193)

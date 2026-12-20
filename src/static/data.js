@@ -25,6 +25,7 @@ function rememberRoutes(actor,epoch,entries){
 
 const reads=new Map(), scheduled=new Map()
 let stream, meDue=0, worldDue=0, lastOnline=0
+export const readArchive=(path)=>read(path,true)
 async function read(path,optional=false) {
   if(S.guest&&path!=='world')return null
   const requestGeneration=generation,cacheKey=generation+'/'+path

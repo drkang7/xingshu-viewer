@@ -60,11 +60,12 @@ export function contacts(s,notes){
       role(p,o,o.title)
     }
     p.links=[...p.roles.values()].sort((a,b)=>a.rank-b.rank)
+    p.total=Math.max(p.count,p.affinity?.letters||0)
     p.hints=[...p.reason]
     if(p.affinity)p.hints.push(p.affinity.label)
     if(p.here)p.hints.unshift('同区')
     if(p.shared.size)p.hints.push('同门')
-    if(p.count)p.hints.push('传音')
+    if(p.total)p.hints.push('传音')
     p.search=[p.id,p.name,p.realm,...p.links.flatMap(o=>[o.name,o.title]),...p.hints,p.note?.text].join(' ').toLowerCase()
   }
   return [...all.values()].sort((a,b)=>(b.affinity?.score??-1)-(a.affinity?.score??-1)||b.count-a.count||b.shared.size-a.shared.size||Number(b.here)-Number(a.here)||
@@ -73,14 +74,14 @@ export function contacts(s,notes){
 
 export const sections=[
   ['here','同区在场',p=>p.here],
-  ['dm','传音相识',p=>p.count>0],
+  ['dm','传音相识',p=>p.total>0],
   ['all','关系网',()=>true],
   ['notes','手记',p=>!!p.note]
 ]
 export function subset(rows,tab,query){
   const ok=sections.find(t=>t[0]===tab)[2],terms=query.trim().toLowerCase().split(/\s+/)
   const result=rows.filter(p=>ok(p)&&terms.every(t=>p.search.includes(t)))
-  if(tab==='dm')result.sort((a,b)=>Number(b.last)-Number(a.last))
+  if(tab==='dm')result.sort((a,b)=>Number(b.affinity?.lastId||b.last)-Number(a.affinity?.lastId||a.last))
   return result
 }
 

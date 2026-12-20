@@ -15,10 +15,11 @@
 .lookTabs button[aria-pressed=true]{color:var(--ivory);border-color:var(--gold)}
 .lookPeer{display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 .lookPeer>*{width:auto;max-width:100%;min-width:0;flex:1 1 230px}
-.lookGrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.lookGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
 .lookTile{position:relative;overflow:hidden;border-radius:60px 60px 7px 7px;background:radial-gradient(ellipse at 50% 31%,#7fa59875,#16405160 69%,#0b253acc 90%);
  height:clamp(180px,28vh,265px);border:1px solid #b3d2c549}
 .lookTile img{position:absolute;top:7%;height:123%;left:50%;transform:translateX(-50%);transition:scale .45s;transform-origin:top left;max-width:none}
+.lookTile[data-art=veil] img{transform:translateX(-55%);height:113%}
 .lookTile[data-art=hero] img{transform:translateX(-67%)}
 .lookTile[data-art=whale] img{transform:translateX(-35%)}
 .lookTile span{position:absolute;inset:auto 0 0;padding:45px 0 13px 5px;font:19px var(--kai);letter-spacing:5px;text-shadow:0 2px 6px #000;background:linear-gradient(transparent,#071d2bf7 72%)}
@@ -33,3 +34,12 @@
 .lookCancel{color:#c4d0ca;font-size:13px}
 @media(max-width:720px){.lookGrid{grid-template-columns:repeat(3,1fr)}.lookTile{height:clamp(123px,22vh,197px)}.lookHint{flex-basis:100%}.lookFoot{justify-content:end;gap:10px;margin-top:14px}.lookTile span{font-size:16px}.lookTabs{margin:8px 0 12px}
 #costume{display:none}}
+
+.wardrobe>p+.lookGrid{margin-top:16px}
+@media(max-width:720px){
+  .lookGrid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .lookTile{height:clamp(109px,18dvh,165px)}
+  .lookTile:nth-child(7){grid-column:span 2;border-radius:50px 50px 7px 7px}
+  .lookTile span{font-size:15px;letter-spacing:2px;padding-left:2px}
+  .lookFoot{padding-bottom:5px}
+}

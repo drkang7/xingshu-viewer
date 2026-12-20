@@ -12,12 +12,13 @@ import socket
 import ssl
 import threading
 import time
+from bonds import Archive
 from urllib import error, parse, request
 
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 ORIGIN = "https://xian.orzi.me"
-BUILD = "xingshu-jing-4.3"
+BUILD = "xingshu-jing-4.4"
 ID = re.compile(r"[a-zA-Z0-9_:-]{1,64}")
 CHANNELS = ("room", "dm", "board", "org")
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -217,6 +218,7 @@ class Relay:
     """No URL, header, method or arbitrary query is ever copied from the browser."""
     def __init__(self, creds):
         self.creds = creds
+        self.bonds = None
         self.open = secure_opener().open
         self.cache = Cache()
         self.turn = threading.Lock()
@@ -264,6 +266,7 @@ class Relay:
                     return failure("COOLDOWN")
                 time.sleep(max(0, self.next_at - time.monotonic()))
                 self.next_at = time.monotonic() + 0.58
+            initial = self.bonds.epoch if self.bonds else None
             req = self.build_request(path, params)
             with self.open(req, timeout=13) as resp:
                 raw = resp.read(MAX_BYTES + 1)
@@ -273,7 +276,13 @@ class Relay:
                     data = obj["data"]
                     if path == "/api/snapshot" and isinstance(data, dict):
                         data = public_snapshot(data)
-                    return {"ok": True, "data": self.creds.clean(data), "observed_at": time.time()}
+                    clean = self.creds.clean(data)
+                    if self.bonds:
+                        try:
+                            self.bonds.capture(path, clean, params, initial)
+                        except Exception:
+                            self.bonds.error = True  # an archive fault must not interrupt observation
+                    return {"ok": True, "data": clean, "observed_at": time.time()}
         except error.HTTPError as exc:
             if exc.code == 429:
                 self.limited_to = time.monotonic() + 60
@@ -510,6 +519,8 @@ class Stream:
                 self.cursor, self.cutoff, self.cold = -1, -1, not native_recipients(ev.get("version"))
             self.version = ev.get("version")
             self.epoch = epoch
+            if self.relay.bonds:
+                self.relay.bonds.scoped(epoch)
             head = int(ev.get("latest_id", -1))
             if self.cold and native_recipients(self.version):
                 self.cold = False
@@ -529,6 +540,11 @@ class Stream:
             if ev.get("anonymous"):
                 ev = conceal(ev, self.relay.creds.actor, event=True)
             self.index_direct(ev)
+            if self.relay.bonds:
+                try:
+                    self.relay.bonds.event(self.epoch, ev)
+                except Exception:
+                    self.relay.bonds.error = True
             if self.cursor > self.cutoff:
                 self.send("world_event", ev)
 
@@ -571,7 +587,7 @@ class Stream:
 
 
 def query_for(path, query):
-    allowed = {"/api/messages": {"channel", "org_id", "limit"}, "/api/inspect": {"target"},
+    allowed = {"/api/affinity": {"after"}, "/api/messages": {"channel", "org_id", "limit"}, "/api/inspect": {"target"},
                "/api/contracts": {"zone", "place", "mine"}}
     pairs = parse.parse_qsl(query, strict_parsing=True, keep_blank_values=True, max_num_fields=4)
     args = dict(pairs)
@@ -584,6 +600,8 @@ def query_for(path, query):
             raise ValueError
     if path == "/api/contracts":
         check_contract_scope(args)
+    if path == "/api/affinity" and not re.fullmatch(r"[0-9]{1,17}", args.get("after","0")):
+        raise ValueError
     if path == "/api/inspect" and not ID.fullmatch(args.get("target", "")):
         raise ValueError
     return args
@@ -670,7 +688,7 @@ class Handler(BaseHTTPRequestHandler):
                 if any(sec.encode("utf-8") in content for sec in self.server.relay.creds.redact):
                     return self.json_reply(403, failure("REDACTED"))
             return self.respond(200, TYPES[f.suffix], content, f.suffix in (".webp", ".woff2"))
-        if path not in ("/api/world", "/api/me", "/api/health", "/api/inspect",
+        if path not in ("/api/affinity", "/api/world", "/api/me", "/api/health", "/api/inspect",
                         "/api/messages", "/api/stream", "/api/contracts"):
             return self.json_reply(404, failure("NOT_FOUND"))
         try:
@@ -689,6 +707,15 @@ class Handler(BaseHTTPRequestHandler):
                                          "has_profile": bool(self.server.relay.creds.get()[1])})
         if path == "/api/stream":
             return self.stream()
+        if path == "/api/affinity":
+            relay = self.server.relay
+            actor, session = relay.creds.get()
+            if not session or not relay.bonds or actor != relay.bonds.actor:
+                return self.json_reply(403, failure("PROFILE"))
+            page = relay.bonds.page(int(params.get("after", "0")))
+            if not page:
+                return self.json_reply(503, failure("ARCHIVE"))
+            return self.json_reply(200, {"ok": True, "data": page})
         value = self.server.relay.read(path, params)
         if path == "/api/messages" and params.get("channel") == "dm":
             value = self.server.stream.annotate_direct(value)
@@ -744,7 +771,9 @@ def create_server(preferred=8766, credentials=None):
             continue
         httpd.public = credentials is None or getattr(credentials,"path",False) is None
         httpd.relay = Relay(credentials or Credentials())
-        httpd.relay.creds.get()
+        actor, _ = httpd.relay.creds.get()
+        if actor and not getattr(httpd, "public", False):
+            httpd.relay.bonds = Archive(actor)
         httpd.stream = Stream(httpd.relay)
         httpd.stream.worker.start()
         return httpd

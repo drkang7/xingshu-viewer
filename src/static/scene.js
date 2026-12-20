@@ -400,6 +400,7 @@ const cueHand=(what,intensity=1)=>{
   handMotion.cue(what,-.5,.41,0,intensity)
 }
 function firstPerson(t){
+  if(look()==='veil')return
   const gear=equipped().map(p=>p.name).join(' ')
   const blade=!S.me.cult&&/镇世|剑|神兵|锋|刃|刀/.test(gear)
   const art=blade?'handblade':'palm'
@@ -581,7 +582,7 @@ function tip(id,x,y){
       n.replaceChildren(heading,h('div','','余量 '+info.stock+' / '+info.max),h('small','','点击查看灵息'))
     }else{
       const gear=(detail?.equipped_visible||[]).map(g=>g.display_name)
-      n.replaceChildren(heading,h('div','',info.realm||info.gender_label||'修士'),
+      n.replaceChildren(heading,h('div','',info.realm||(p.art==='veil'?'无相':info.gender_label)||'修士'),
         h('div','',gear.join(' · ')),h('small','',p.whale?'关注道友 · 点击查看':'点击查看 · 双击跟随'))
     }
     n.hidden=false;stage.classList.add('over')

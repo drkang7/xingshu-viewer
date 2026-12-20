@@ -220,6 +220,7 @@ function handPose(a,p,d){
   return d
 }
 const humanJoints={
+  veil:[.565,.153,.426],
   people0:[.61,.14,.313],people1:[.60,.141,.321],people2:[.554,.14,.316],people3:[.573,.146,.33],
   visitors0:[.57,.133,.312],visitors1:[.56,.168,.33],visitors2:[.48,.15,.308],visitors3:[.57,.163,.32],
   guests0:[.54,.149,.313],guests1:[.50,.132,.325],guests2:[.454,.143,.319],guests3:[.672,.205,.371],
@@ -237,6 +238,16 @@ export function anatomy(art){
   return ''
 }
 function passer(a,art){
+  if(art==='veil'){
+    // Hood turns from the clasp. The two silk pendants move on separate pivots.
+    a.split('upper','base','M0 0 L756 0 L756 974 Q430 877 0 975 Z',14)
+    a.split('head','upper','M165 0 L610 0 L610 317 Q515 277 443 329 Q337 345 164 290Z',10)
+    a.split('leftCord','upper','M424 388 L449 389 L463 860 L415 860Z',4)
+    a.split('rightCord','upper','M493 382 L516 386 L537 863 L485 861Z',4)
+    a.human=[430,317,885]
+    a.arrange('base upper leftCord rightCord head')
+    return
+  }
   const [cx,ny,waist]=humanJoints[art],x=Math.round(cx*a.W),y=Math.round(ny*a.H),v=Math.round(waist*a.H)
   const L=a.W
   a.split('upper','base',`M0 0 L${L} 0 L${L} ${v} L0 ${v}Z`,6)
@@ -362,7 +373,12 @@ export function solve(a,p){
   if(k==='human'){
     const [x,y,v]=a.human
     d.upper=joint(unit,a.W*.5,v,p.lean*.94,p.drift*.41,-p.rise*.46)
-    d.head=joint(d.upper,x,y,p.neck*.97)
+    if(a.by?.leftCord){
+      d.upper=joint(unit,x,v,p.lean*.45,p.drift*.3,-p.rise*.4)
+      d.leftCord=joint(d.upper,436,390,p.jewel*.16)
+      d.rightCord=joint(d.upper,502,390,p.jewel*.12)
+    }
+    d.head=joint(d.upper,x,y,p.neck*(a.by?.leftCord ? .60 : .97))
     return d
   }
   if(k==='fox'){

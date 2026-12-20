@@ -90,3 +90,24 @@ resetEvidence(steady)
 steady.messages.clear()
 assert.equal(score(steady),undefined)
 console.log('PASS · 双向、群聊闭环、旁观排除、防刷、时间衰减、赠礼、成交、守护、血仇、去重、手记隔离和换世界')
+
+import {applyHistory} from '../src/static/affinity.js'
+const past=state()
+const slice={world_epoch:past.epoch,actor_id:me,rows:wave.map((m,i)=>[
+  i+1,'say_dm',String(m.id),m.from_id,m.to_id,'',m.at-150*day,0
+])}
+assert.equal(applyHistory(past,{...slice,actor_id:q}),false)
+assert.equal(applyHistory(past,{...slice,world_epoch:'elsewhere'}),false)
+assert.equal(score(past),undefined)
+assert.equal(applyHistory(past,slice),true)
+const oldScore=score(past)
+assert.ok(oldScore>50)
+assert.equal(get(past).letters,wave.length)
+applyHistory(past,slice)
+past.messages.set('dm',wave)
+assert.equal(score(past),oldScore)
+assert.equal(get(past).letters,wave.length)
+const reloaded=state()
+applyHistory(reloaded,slice)
+assert.deepEqual(get(past),get(reloaded))
+console.log('PASS · 历史消息跨刷新保留，旧互动保底，重复来源和跨世界回放隔离')

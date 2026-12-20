@@ -1,6 +1,6 @@
 import {$,S,h,btn,icon,pic,head,on,emit,limit,toast,look,COMPANION,setLook,identity,select} from './core.js'
 
-const styles=[['hero','灵猫'],['whale','白鲸'],['people0','行者'],['people1','听雨'],['adepts2','赤甲'],['visitors3','照影']]
+const styles=[['hero','灵猫'],['whale','白鲸'],['people0','行者'],['people1','听雨'],['adepts2','赤甲'],['visitors3','照影'],['veil','无相']]
 const known=k=>styles.some(([art])=>k===art)
 const valid=id=>typeof id==='string'&&/^p_[A-Za-z0-9_-]{1,60}$/.test(id)&&id!==S.me.id
 let key='',prefs,first=false
@@ -43,7 +43,7 @@ function open(){
   let tab='self'
   const eyebrow=h('span','lookNote','星 枢 仙 界　 /　 观 景 装 扮')
   const caption=h('h2','','选择画中身影')
-  const text=h('p','','仅本机可见，不改变游戏角色或关系。')
+  const text=h('p','','无相以面具和兜帽隐去性别特征。仅本机可见，不改变游戏角色或关系。')
   const mine=btn('','我的形象',()=>render('self'),'我的形象')
   const theirs=btn('','关注道友',()=>render('friend'),'关注道友')
   const tabs=h('div','lookTabs',mine,theirs)

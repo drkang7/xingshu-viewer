@@ -71,7 +71,7 @@ export function setLook(self,other,peer){
 }
 export const hasPeer=()=>COMPANION!=='!none'
 export const look=(peer=false)=>peer?(S.peerLook||'whale'):(S.look||'people0')
-const crops={hero:[.68,.112],whale:[.36,.11],people0:[.61,.117],people1:[.60,.12],adepts2:[.48,.12],visitors3:[.57,.13]}
+const crops={veil:[.56,.087],hero:[.68,.112],whale:[.36,.11],people0:[.61,.117],people1:[.60,.12],adepts2:[.48,.12],visitors3:[.57,.13]}
 const portraits=new Map()
 export function head(peer=false){
   const key=look(peer), node=h('img','')
@@ -93,7 +93,7 @@ export function head(peer=false){
 }
 const images=new Map(), panoramas=[]
 export const nights=['spirit_market','central_plaza','cave','tea_house','herb_garden','qingyun_gate','azure_sword_peak','craft_valley','sunken_port','ancient_sword_tomb','lingxi_town','west_courier_town','beiguan_post']
-const known=new Set([...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','hero','meditate','whale','portrait','fox','hero_silk','meditate_silk','palm','handblade','daoSeal','museSea',
+const known=new Set([...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','hero','meditate','veil','whale','portrait','fox','hero_silk','meditate_silk','palm','handblade','daoSeal','museSea',
   ...['people','npc','crowd','adepts','guests','visitors','waveFx','embersFx'].flatMap(prefix=>[0,1,2,3].map(i=>prefix+i)),
   ...['things','tools','props','beasts','town','mount','jewelry'].flatMap(prefix=>Array.from({length:9},(_,i)=>prefix+i))])
 export const src=k=>known.has(k)?'/static/art/'+(k==='whale'?'whale-tail':k)+'.webp':''

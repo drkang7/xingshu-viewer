@@ -1,5 +1,5 @@
 // Observable rapport only. Nothing here can change a game relationship.
-// Keep bounded metadata for this page, never a second archive of message bodies.
+// In-memory view of the local metadata archive. Message bodies stay in the chat viewer.
 import {peerId,directPeer} from './direct.js'
 const minute=60000,day=1440*minute,offset=480*minute
 const states=new WeakMap()
@@ -35,23 +35,66 @@ function ledger(s){
   if(!me||s.guest){states.delete(s);return}
   let book=states.get(s)
   if(!book||book.me!==me||book.epoch!==epoch){
-    book={me,epoch,dm:new Map(),talk:new Map(),acts:new Map()}
+    book={me,epoch,dm:new Map(),talk:new Map(),acts:new Map(),after:0,checked:0,status:'loading'}
     states.set(s,book)
   }
   return book
 }
 export function resetEvidence(s){states.delete(s)}
+
+// Database rows arrive in sequence order. Replays and more precise receipts
+// replace a single identity, exactly as the realtime path does.
+export function applyHistory(s,page){
+  const b=ledger(s)
+  if(!b||!b.epoch||page?.world_epoch!==b.epoch||page.actor_id!==b.me||!Array.isArray(page.rows))return false
+  for(const row of page.rows){
+    if(!Array.isArray(row)||row.length!==8)return false
+    const [seq,kind,id,from,to,room,at,fp]=row
+    if(!Number.isSafeInteger(seq)||seq<1||!Number.isFinite(at)||!peerId(from)||!id)return false
+    if(seq<=b.after)continue
+    b.after=seq
+    const item={id,from,at,fp,saved:true,dated:true}
+    if(kind==='say_org'||kind==='say_room'){
+      const ch=kind.slice(4)
+      if(room&&signedId(id))b.talk.set(ch+':'+id,{...item,room:ch+':'+room})
+    }else if(peerId(to)&&from!==to&&(from===b.me||to===b.me)){
+      if(kind==='say_dm'&&signedId(id))b.dm.set(String(id),{...item,to})
+      else if(kind==='face_give'||settlements.has(kind))b.acts.set(kind+':'+id,{...item,to,kind})
+    }
+  }
+  return true
+}
+export const archiveStatus=s=>states.get(s)?.status||'loading'
+export async function hydrate(s,read){
+  const b=ledger(s)
+  if(!b?.epoch||b.busy||Date.now()-b.checked<15000)return false
+  b.busy=true
+  try{
+    let next
+    do{
+      const start=b.after
+      const result=await read('affinity?after='+start,true)
+      if(states.get(s)!==b||s.me.id!==b.me||s.epoch!==b.epoch)return false
+      if(!applyHistory(s,result?.data)||!result.data.ok)throw Error()
+      next=result.data.more
+      if(next&&start===b.after)throw Error()
+    }while(next)
+    b.status='saved'
+  }catch{b.status='offline'}
+  finally{b.busy=false;b.checked=Date.now()}
+  return true
+}
 function remember(table,key,item,now){
   if(!Number.isFinite(item.at)||item.at>now+2*minute||now-item.at>14*day)return
   const prev=table.get(key)
   if(prev){
     if(prev.from!==item.from||prev.to!==item.to||prev.room!==item.room)return
-    if(item.dated&&!prev.dated)table.set(key,item)
+    if(item.dated&&!prev.dated&&!prev.saved)table.set(key,item)
     return
   }
   table.set(key,item)
-  if(table.size>2048){
-    const oldest=[...table].sort((a,b)=>a[1].at-b[1].at).slice(0,128)
+  if(table.size>2048&&table.size%128===1){
+    const oldest=[...table].filter(([,v])=>!v.saved).sort((a,b)=>a[1].at-b[1].at).slice(0,-2048)
     for(const [k] of oldest)table.delete(k)
   }
 }
@@ -191,15 +234,15 @@ function estimate(f,me,weight){
   const score=Math.max(0,Math.min(100,total))
   const label=f.feud?'存在冲突':f.mutual?'互护中':f.days>=2?'多日往来':f.turns>=4?'多轮往来':
     f.turns||f.incoming&&f.outgoing?'双向往来':f.trades?'有过合作':f.pair||f.multi?'共同交谈':'仅见单向'
-  return {score,label,parts,total}
+  return {score,label,parts,total,letters:f.letters.length,lastId:f.letters.at(-1)?.id||0}
 }
 
 export function affinities(s,now=Date.now()){
   const b=observe(s,now),scores=new Map()
   if(!b)return scores
   const facts=new Map(),me=b.me
-  const weight=r=>2**(-Math.max(0,now-r.at)/(4*day))
-  const valid=r=>r.at<=now+2*minute&&now-r.at<=14*day
+  const weight=r=>.18+.82*2**(-Math.max(0,now-r.at)/(4*day))
+  const valid=r=>r.at<=now+2*minute&&(r.saved||now-r.at<=14*day)
   function find(id){
     if(!facts.has(id))facts.set(id,{letters:[],turns:0,days:0,pair:0,multi:0,publicWeight:0,
       incoming:0,outgoing:0,given:0,received:0,trades:0,tradeWeight:0})
