@@ -177,3 +177,35 @@
  .marketScope{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
  .marketScope .chip{min-height:32px}
 }
+
+/* Grade stays bright even on an unexplored landmark. */
+#atlas .mapNode{--light:var(--grade)}
+#atlas .mapNode .riskSeal,#atlas .trailSeal{position:absolute;bottom:calc(100% + 5px);font:700 11px/15px var(--ui);border-radius:4px;white-space:nowrap;z-index:2;pointer-events:none}
+#atlas .riskSeal{right:calc(50% + 5px);letter-spacing:.15px;padding:0 4px;color:#151c23;background:var(--grade);box-shadow:0 1px 4px #010a12;border:1px solid #fff4;text-shadow:none}
+#atlas .mapNode[data-risk=peril] .riskSeal{background:#a82730;color:#fff2dc;border-color:#ff9989}
+#atlas .trailSeal{left:calc(50% + 10px);text-align:center;width:16px;height:16px;color:#282012;background:#ffe0a0;border-radius:50%;box-shadow:0 0 7px #edb051aa;text-shadow:none}
+#atlas .mapNode.lit .geoDot img{filter:drop-shadow(0 0 5px #ffcc6e9c)}
+#atlas .mapNode.unlit:not(:hover,:focus-visible,.chosen) .geoDot img{filter:grayscale(.95) brightness(.68);opacity:.8}
+#atlas .mapNode.unlit:not(.chosen,.along,:hover) .mapName{color:#bac9ca}
+#atlas .trailModeOn .unlit:not(.chosen,:hover) .geoDot img{opacity:.14}
+#atlas .trailModeOn .lit .mapName{color:#ffdf91;box-shadow:0 1px #e4bf72aa}
+#atlas .mapNode .omen{top:-40px;left:calc(50% - 15px);z-index:3}
+#atlas .detailed .mapNode .omen{top:-56px}
+#atlas .zoneRisk,#atlas .riskKey,#atlas .trailMode{font:600 13px/1.55 var(--ui);white-space:nowrap}
+#atlas .guard{color:#83ebc7}#atlas .field{color:#ffc07a}#atlas .peril{color:#ff9287}
+#atlas .zoneRisk{border:1px solid currentColor;padding:1px 7px;border-radius:5px}
+#atlas .trailYes,#atlas .trailMode{color:#ffdb94}
+#atlas .trailMode{padding:2px 8px;border:1px solid #ffe0aa55;border-radius:6px}
+#atlas .trailMode[aria-pressed=true]{color:#172324;background:#ffe0aa}
+#atlas .trailNo{color:#acbdc5}
+#atlas .mapFoot{gap:clamp(6px,1vw,15px)}
+@media(max-width:1120px){#atlas .mapFoot .subtle{display:none}}
+@media(max-width:610px){#atlas .mapFoot{gap:5px}#atlas .riskKey,#atlas .trailMode{font-size:11px}#atlas .trailMode{padding:2px 4px}}
+
+@media(max-width:880px){
+ #atlas .folio .titleRow{flex-direction:column;align-items:flex-start;gap:4px}
+ #atlas .folio .titleRow h2{font-size:22px}
+ #atlas .folio .zoneRisk{font-size:12px}
+}
+#atlas .mapNode.now .trailSeal{display:none}
+#atlas .mapNode.now .herePin{outline:2px solid #f5ce79}

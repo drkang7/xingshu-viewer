@@ -229,7 +229,8 @@ export async function loadChannel(ch,notify=true){
   if(ch==='dm')S.messages.set(key,mergeDirect(oldRows||[],rows,directRoutes,S.me.id))
   else S.messages.set(key,[...rows,...(oldRows||[]).filter(m=>!rows.some(i=>String(i.id)===String(m.id)))].sort((a,b)=>b.id-a.id).slice(0,220))
   if(oldRows&&notify&&fresh.length){
-    if(ch!=='dm'||fresh.some(m=>m.from_id!==S.me.id))S.unread.add(key)
+    for(const m of fresh)if(!m.outgoing&&m.from_id!==S.me.id)
+      S.unread.add(m.anonymous&&['board','dm'].includes(ch)?'anonymous_'+ch:key)
     if(ch==='dm')emit('directIncoming',fresh)
     for(const msg of fresh.slice(0,5).reverse())emit('message',{ch,msg})
   }

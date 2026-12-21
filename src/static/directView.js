@@ -1,3 +1,4 @@
+import {ledger} from './mailbox.js'
 import {$,S,h,btn,pic,field,empty,icon,plain,ugc,stamp,hash,limit,COMPANION,head as headIcon,BJ} from './core.js'
 import {inspect} from './data.js'
 import {directPeer,groups,UNROUTED,UNSIGNED,peerId} from './direct.js'
@@ -14,7 +15,9 @@ const preview=row=>(mine(row)?'我 · ':'')+limit(body(row).replace(/\s+/g,' '),
 const sameId=(x,y)=>String(x)===String(y)
 const title=t=>t.peer===UNSIGNED?'匿影来信':t.peer===UNROUTED?'收件人待确认':t.name||S.names.get(t.peer)||t.peer
 const nickname=title
-const threads=()=>groups(S.messages.get('dm')||[],S.me.id)
+const box=ledger(()=>S.me.id&&S.epoch?'viewer:'+S.epoch+':'+S.me.id:'')
+const threads=()=>groups((S.messages.get('dm')||[]).filter(r=>!r.anonymous),S.me.id)
+  .sort((a,b)=>Number(box.pinned(b.peer))-Number(box.pinned(a.peer)))
 const portraitColors=['fern','sand','lilac','sea','rose','slate']
 function avatar(id,name){
   const face=h('span','dm-face')
@@ -33,20 +36,41 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
   let peer='',focusId='',query='',pane=null,displayed='',showing=false
   const unread=new Map()
   function incoming(rows){
+    let sound=false
     for(const r of rows){
       const id=directPeer(r,S.me.id)
-      if(!id||mine(r))continue
-      if(!unread.has(id))unread.set(id,new Set())
-      unread.get(id).add(String(r.id))
+      if(!id||mine(r)||r.outgoing)continue
+      if(!r.anonymous)box.start(id)
+      if(r.anonymous||!viewing(id))sound=true
     }
+    if(sound)box.alert()
   }
+  function viewing(id){
+    if(!pane?.root.isConnected||document.hidden||displayed!==id||narrow.matches&&!showing)return false
+    const log=pane.log
+    return log.scrollHeight-log.scrollTop-log.clientHeight<55
+  }
+  function recount(){
+    unread.clear()
+    for(const t of threads()){
+      const n=box.count(t.peer,t.rows.map(r=>({id:r.id,mine:mine(r)})),viewing(t.peer))
+      if(n)unread.set(t.peer,n)
+    }
+    if(unread.size)S.unread.add('dm')
+    else S.unread.delete('dm')
+  }
+  function readBottom(){
+    if(!displayed||!viewing(displayed)||!unread.has(displayed))return
+    recount();pane.active?.querySelector('.dm-dot')?.remove();notify()
+  }
+  document.addEventListener('visibilitychange',readBottom)
   function reset(){
     peer=focusId=query=displayed='';showing=false;unread.clear();pane=null
   }
   function compact(){
     return threads().slice(0,3).map(t=>
       btn('line'+(t.peer===COMPANION?' whale':''),'查看与'+nickname(t)+'的私信',()=>open({ch:'dm',mid:t.last.id}),
-        h('time','',dateLabel(t.last.at)),h('b','',limit(nickname(t),7)),h('span','',preview(t.last))))
+        h('time','',dateLabel(t.last.at)),h('b','',(unread.has(t.peer)?'🔴 ':'')+limit(nickname(t),7)),h('span','',preview(t.last))))
   }
   function goto(t,mid=''){
     const change=peer!==t.peer||narrow.matches&&!showing
@@ -73,7 +97,10 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     const contacts=h('div','scroll dm-contacts')
     contacts.setAttribute('aria-label','私信联系人')
     const count=h('small','dm-count')
-    const sidebar=h('div','dm-side',h('div','dm-search',icon('find',17),search),count,contacts)
+    const sound=btn('post-switch','私信提示音',()=>{box.flip();update()})
+    function update(){sound.textContent='铃音 '+(box.sound()?'开':'关');sound.setAttribute('aria-pressed',String(box.sound()))}
+    update()
+    const sidebar=h('div','dm-side',h('div','dm-search',icon('find',17),search),h('div','post-count',count,sound),contacts)
     const head=h('header','dm-head')
     const log=h('div','scroll dm-log')
     log.setAttribute('aria-label','私信对话')
@@ -85,6 +112,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     },'最新消息 ↓')
     jump.hidden=true
     log.addEventListener('scroll',()=>{jump.hidden=log.scrollHeight-log.scrollTop-log.clientHeight<55})
+    log.addEventListener('scroll',readBottom)
     const right=h('div','dm-main',head,log,jump)
     const root=h('div','dm-layout',sidebar,right)
     pane={root,contacts,search,count,head,log,jump}
@@ -92,8 +120,8 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
   }
   function contact(t,active){
     const hint=t.matches?.length?t.matches.at(-1):t.last
-    const who=h('b','dm-label',nickname(t))
-    const pending=unread.get(t.peer)?.size
+    const who=h('b','dm-label',(box.pinned(t.peer)?'◆ ':'')+nickname(t))
+    const pending=unread.get(t.peer)
     const entry=btn('dm-contact'+(active?' active':'')+(t.peer===COMPANION?' whale':''),
       nickname(t)+(t.peer===COMPANION?' · 关注':'')+' · '+t.rows.length+' 条私信',
       ()=>goto(t,t.matches?.at(-1)?.id||''),
@@ -155,6 +183,9 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
       t.peer===COMPANION?h('span','dm-special','关注'):null)
     head.append(back,h('div','dm-head-text',line,
       h('small','',t.peer===UNSIGNED?'未署名的来信分列于此，可能来自不同道友':t.peer===UNROUTED?'未取得对应的传音回执，暂不归入任何道友':t.peer+'  ·  '+t.rows.length+' 条往来')))
+    const pin=btn('post-switch','置顶会话',()=>{box.toggle(t.peer);render(true);notify()},box.pinned(t.peer)?'取消置顶':'置顶')
+    pin.setAttribute('aria-pressed',String(box.pinned(t.peer)))
+    head.append(pin)
     const hits=t.matches||[]
     if(hits.length){
       let i=hits.findIndex(r=>sameId(r.id,focusId))
@@ -201,7 +232,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     if(current){
       if(filterChanged||current.peer!==peer&&!focused)focusId=current.matches?.at(-1)?.id||''
       peer=current.peer
-      if(!narrow.matches||showing)unread.delete(peer)
+
     }else if(!list.length)showing=false
     if(unread.size)S.unread.add('dm')
     else S.unread.delete('dm')
@@ -215,8 +246,8 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     contacts.scrollTop=filterChanged?0:before
     if(!keep&&!filterChanged)pane.active?.scrollIntoView({block:'nearest'})
     if(hadFocus)pane.active?.focus({preventScroll:true})
-    drawThread(current,keep)
+    drawThread(current,keep);readBottom()
   }
   narrow.addEventListener('change',()=>render(false))
-  return {mount,render,compact,reset,incoming,release:()=>{pane=null}}
+  return {mount,render,compact,reset,incoming,recount,release:()=>{pane=null}}
 }

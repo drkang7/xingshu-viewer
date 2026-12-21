@@ -5,6 +5,25 @@ import {gleam,star} from './effects.js'
 import {projectMap,roadPath,terrainLabels} from './geography.js'
 import {landmark,isShop,frontier} from './regions.js'
 
+// Follow the official rings. A remote camera never changes the physical zone.
+const tracked=()=>!!S.me.id&&!S.guest
+const visited=id=>tracked()&&(id===S.zone||S.d?.trail?.epoch===S.epoch&&S.d?.trail?.zones?.includes(id))
+function danger(z){
+  if(z.safety==='safe')return {kind:'guard',tag:'护持',label:'天道护持',color:'#72e8c3'}
+  if(z.safety!=='wild'||!Number.isInteger(z.ring))return {kind:'unknown',tag:'待核',label:'危险等级未公布',color:'#bacdd4'}
+  const high=z.ring>=4,tag='R'+z.ring+(high?'险':'野')
+  return {kind:high?'peril':'field',tag,label:tag+(high?' · 深层绝地':' · 中近荒野'),color:high?'#ff7469':'#ffb064'}
+}
+let focusTrail=false
+function updateTrail(){
+  const b=root.querySelector('.trailMode')
+  if(!b)return
+  const list=all().filter(inScope)
+  b.textContent='足迹 '+list.filter(z=>visited(z.id)).length+'/'+list.length
+  b.setAttribute('aria-pressed',String(focusTrail))
+  b.hidden=!tracked()
+  field.classList.toggle('trailModeOn',tracked()&&focusTrail)
+}
 const root=$('atlas'),layers={road:true,portal:true,sect:false,heat:true}
 const shortNames=new Map([['central','中州'],['north','北冥'],['east','东域'],['south','南疆']])
 let selected='',scope='',zoom=1,canvas,c,frameId,field,scroll,info,placesLayer,topbar,regionTabs,chartTitle,zoomValue
@@ -43,11 +62,11 @@ function frame(ms){
   c.clearRect(0,0,w,hgt)
   for(const [id,p] of coords){
     const z=zone(id),wild=z.safety==='wild'
-    const glow=wild?'#d7492f':'#38debe'
+    const glow=danger(z).color
     const count=nums(id).players
     const R=layers.heat&&count!=null?30+Math.sqrt(count)*12:36
     gleam(c,p.x,p.y,R*1.7,R*1.15,glow,.18+.045*Math.sin(t+p.x))
-    if(wild)gleam(c,p.x,p.y,80,65,'#ec6541',scope?.17:.09)
+    if(wild)gleam(c,p.x,p.y,80,65,glow,scope?.16:.08)
     if(layers.sect&&holding(id)){
       const color=['#ad80ff','#7bf2d7','#ffb781','#83c3ff','#f9a4d8'][hash(holding(id).org)%5]
       gleam(c,p.x,p.y,135,89,color,.42)
@@ -81,6 +100,7 @@ function nodes(){
   if(root.hidden||!field)return
   const list=all().filter(inScope)
   if(!list.length)return
+  updateTrail()
   const compact=!scope&&list.length>24,small=media.matches
   // View extent follows the official coordinates. Scrolling is available on small
   // devices and when magnified, without forcing a giant page on desktop.
@@ -111,6 +131,16 @@ function nodes(){
         if(z.id===selected&&node.matches(':focus-visible'))return
         choose(z.id,false)
       },h('span','geoDot',pic(landmark(z.id)),h('i')),name)
+    const risk=danger(z),lit=visited(z.id)
+    node.dataset.risk=risk.kind
+    node.style.setProperty('--grade',risk.color)
+    node.classList.toggle('lit',lit)
+    node.classList.toggle('unlit',tracked()&&!lit)
+    const note=z.name+' · '+risk.label+(tracked()?(lit?' · 已到访':' · 未记录到访'):'')
+    node.title=note
+    node.setAttribute('aria-label',note)
+    node.append(h('span','riskSeal',risk.tag))
+    if(lit)node.append(h('span','trailSeal','✓'))
     node.setAttribute('aria-pressed',String(z.id===selected))
     if(secret)node.append(h('b','omen','秘境'))
     if(layers.sect){
@@ -169,7 +199,8 @@ function choose(id,panTo=true,refresh=false){
   }
   const detail=h('div','folio',
     h('small','eyebrow',S.world.domains?.[z.domain]?.name||'山河风物',frontier.includes(id)?'　·　新域':''),
-    h('div','titleRow',h('h2','',z.name),tag(safe?'护持':'荒野',safe?'jade':'red')),
+    h('div','titleRow',h('h2','',z.name),h('b','zoneRisk '+danger(z).kind,danger(z).label)),
+    tracked()?h('small',visited(id)?'trailYes':'trailNo',visited(id)?'✓ 足迹已点亮':'未记录到访 · 远眺不点亮'):null,
     h('div','mapCosts',terrainLabels.get(z.terrain)||z.terrain||'',
       z.ring!=null?h('span','',z.ring===0?'中枢':'第 '+z.ring+' 环'):null,
       z.move_cost!=null?h('span','','基础耗精 '+z.move_cost):null),
@@ -189,7 +220,7 @@ function choose(id,panTo=true,refresh=false){
   const links=h('div','chips',...(z.neighbors||[]).filter(present).map(k=>btn('chip mini',where(k),()=>choose(k))))
   detail.append(h('h3','','相邻官道'),links)
   if(route.length>1){
-    detail.append(h('h3','','从当前地域出发 · '+(route.length-1)+' 段'),h('p','routeList',route.map(v=>where(v)).join(' → ')),
+    detail.append(h('h3','','从当前地域出发 · '+(route.length-1)+' 段'),h('p','routeList',route.map(v=>where(v)+' '+danger(zone(v)).tag).join(' → ')),
       h('small','subtle','途经最高第 '+Math.max(...route.map(k=>zone(k)?.ring||0))+' 环。仅按官道段数选路，未核算灵压或兽群威胁。'))
   }
   const actions=h('div','atlasActions',btn('chip solid',id===S.zone?'回到本尊':'远眺此境',()=>travel(id),
@@ -218,7 +249,7 @@ function domains(){
     return b
   })
   regionTabs.replaceChildren(...nav)
-  const picker=select(all().map(v=>[v.id,v.name]),selected,key=>choose(key),'择域')
+  const picker=select(all().map(v=>[v.id,(visited(v.id)?'✓ ':'')+v.name+' · '+danger(v).tag]),selected,key=>choose(key),'择域')
   picker.classList.add('domainPicker')
   chartTitle.replaceChildren(h('small','','星 枢 仙 界　·　'+all().length+' 域'),h('h1','','山河星图'),picker)
 }
@@ -284,8 +315,10 @@ export function openMap(id=active()){
   field=h('div','geoSurface',canvas,placesLayer)
   scroll=h('div','mapScroll',field)
   info=h('aside','gazette')
-  const legend=h('footer','mapFoot',h('span','safeText','◆ 护持'),h('span','dangerText','◆ 荒野'),
-    h('span','goldText',S.guest?'◆ 正在查看':'◆ 当前所在'),h('span','subtle','拖动平移 · 滚轮缩放'),controlsForView())
+  const trail=btn('trailMode','突出已点亮的足迹 · 仅记录实际到访，远眺不计',()=>{focusTrail=!focusTrail;updateTrail()},'足迹')
+  const legend=h('footer','mapFoot',h('span','riskKey guard','护持'),h('span','riskKey field','R0–3 野'),
+    h('span','riskKey peril','R4+ 险'),trail,
+    h('span','subtle',tracked()?'✓ 已到访　暗色未记录':'按环级划分'),controlsForView())
   root.replaceChildren(header,scroll,info,legend)
   choose(id);center();frameId=requestAnimationFrame(frame)
 }

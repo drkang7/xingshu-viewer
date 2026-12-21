@@ -2,10 +2,16 @@ import {$,S,h,btn,bind,tag,icon,pic,on,emit,field,select,toast,plain,ugc,limit,s
 import {channelKey,loadChannel} from './data.js'
 import {play} from './scene.js'
 import {createInbox} from './directView.js'
-const names={room:'同区',dm:'私信',board:'布告',org:'宗门',events:'纪事'}
+const names={room:'同区',dm:'私信',board:'布告',org:'组织',anonymous_dm:'无名私信',anonymous_board:'无名布告',events:'纪事'}
 let ch='room',search='',from='',selecting=false,failed=new Set(),currentId=''
 const selection=new Map()
-const rows=()=>ch==='events'?S.events:S.messages.get(channelKey(ch))||[]
+const source=id=>id.replace(/^anonymous_/,'')
+const rows=()=>{
+  if(ch==='events')return S.events
+  const rows=S.messages.get(channelKey(source(ch)))||[]
+  if(ch.startsWith('anonymous_'))return rows.filter(r=>r.anonymous)
+  return ch==='board'?rows.filter(r=>!r.anonymous):rows
+}
 const sender=r=>r.anonymous&&r.from_id!==S.me.id?'匿影来信':r.from_name||identity(r.actor_id||r.from_id)
 const message=r=>r.ugc?ugc(r.ugc):plain(r.summary||r.kind)
 const sid=r=>r.from_id||r.actor_id
@@ -20,6 +26,7 @@ function tabs(){
   for(const [id,name] of Object.entries(names)){
     const label=btn((id===ch?'active ':'')+(S.unread.has(channelKey(id))?'unread':''),name,()=>choose(id))
     label.setAttribute('aria-pressed',String(id===ch))
+    label.title=({room:'同区喊话',board:'全界布告栏',dm:'私信传音',org:'组织频道'})[id]||name
     nav.append(label)
   }
   return nav
@@ -30,17 +37,19 @@ function choose(next){
   if(ch!=='dm')S.unread.delete(channelKey(ch))
   short()
   if(!$('mail').hidden)expanded()
-  loadChannel(ch)
+  loadChannel(source(ch))
 }
 function blank(){
   if(ch==='org'&&!S.org)return '还没有可见的宗门传音'
-  if(failed.has(ch))return '传音暂未抵达，稍后重试'
-  if(ch!=='events'&&!S.messages.has(channelKey(ch)))return '正在接取玉简…'
+  if(failed.has(source(ch)))return '传音暂未抵达，稍后重试'
+  if(ch!=='events'&&!S.messages.has(channelKey(source(ch))))return '正在接取玉简…'
   return '此卷暂时静悄悄的'
 }
 function short(){
   if($('mail').hidden&&ch!=='dm')S.unread.delete(channelKey(ch))
   $('channels').replaceChildren(...tabs().childNodes)
+  const mini=$('jadeMini')
+  if(mini)mini.classList.toggle('has-new',S.unread.size>0)
   const bar=$('mail').querySelector('.tabbar')
   if(bar)Object.keys(names).forEach((id,i)=>bar.children[i].classList.toggle('unread',S.unread.has(channelKey(id))))
   if(ch==='dm'){
@@ -145,12 +154,13 @@ function expanded(){
 function open({ch:next,mid='',share=false}={}){
   if($('mail').hidden)emit('closeAll')
   if(next&&Object.hasOwn(names,next))ch=next
+  if(ch==='dm'&&mid&&S.messages.get('dm')?.some(r=>String(r.id)===String(mid)&&r.anonymous))ch='anonymous_dm'
   if(share)selecting=true
   currentId=mid;search='';from=''
   if(ch!=='dm')S.unread.delete(channelKey(ch))
   $('mail').hidden=false
   document.body.classList.add('reading')
-  short();expanded();loadChannel(ch)
+  short();expanded();loadChannel(source(ch))
 }
 function closeModal(){
   $('modal').replaceChildren();$('modal').hidden=true
@@ -189,7 +199,7 @@ async function preview(){
   const data=[...selection.values()]
   if(!data.length)return
   const list=h('div','scroll');list.id='previews'
-  const sensitive=data.some(v=>['dm','org'].includes(v.ch))
+  const sensitive=data.some(v=>['dm','org','anonymous_dm'].includes(v.ch))
   const box=h('div','shareBox',h('div','panelTop',h('h2','','玉简外传'),btn('icon-btn close','返回多选',closeModal,icon('close'))),
     h('p',sensitive?'warning':'subtle',sensitive?'含私信或宗门内容，分享前请确认对方同意。只导出所选文字与署名。':'只在本机生成，按点选顺序排版。可复制文字或分张保存。'),
     list,h('footer','actions',btn('chip','返回多选',closeModal),btn('chip solid','复制文字',()=>copy(shareText(data)),icon('copy',16),'复制文字')))
@@ -248,8 +258,9 @@ async function preview(){
 function clampHeight(v){return Math.max(590,v+92)}
 on('directIncoming',incoming=>inbox.incoming(incoming))
 on('messages',({ch:id,failed:bad,routing})=>{
+  if(id==='dm'&&!bad)inbox.recount()
   if(!routing){if(bad)failed.add(id);else failed.delete(id)}
-  if(ch===id&&!$('mail').hidden){
+  if(source(ch)===id&&!$('mail').hidden){
     if(ch!=='dm')S.unread.delete(channelKey(ch))
     const el=$('speakers')
     if(el&&document.activeElement!==el)el.replaceChildren(...select(senderOptions(),from,()=>{},'').childNodes)

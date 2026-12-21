@@ -86,6 +86,7 @@ class Archive:
                     src TEXT NOT NULL, dst TEXT NOT NULL, room TEXT NOT NULL,
                     at INTEGER NOT NULL, fp INTEGER NOT NULL, quality INTEGER NOT NULL,
                     UNIQUE(kind,uid))""")
+                db.execute("CREATE TABLE IF NOT EXISTS visits(zone TEXT PRIMARY KEY)")
                 self.db=db
             except Exception:
                 db.close()
@@ -168,6 +169,21 @@ class Archive:
             elif path=="/api/look" and params.get("all")=="1" and self.epoch and (not ep or ep==self.epoch):
                 if (data.get("me") or {}).get("id")==self.actor:
                     self.zone=(data.get("zone") or {}).get("id","")
+
+                    if valid(self.zone):
+                        self.record_visits([self.zone])
+                        data["trail"]={"epoch":self.epoch,"zones":self.visited()}
+
+    def record_visits(self,zones):
+        with self.lock:
+            db=self.connect()
+            with db:
+                db.executemany("INSERT OR IGNORE INTO visits(zone) VALUES(?)",
+                               [(z,) for z in set(zones) if valid(z)])
+
+    def visited(self):
+        with self.lock:
+            return [z for z, in self.connect().execute("SELECT zone FROM visits ORDER BY zone") if valid(z)]
 
     def event(self,epoch,e):
         if epoch and self.epoch==epoch:self.write(epoch,[self.normalize(e)],3)

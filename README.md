@@ -4,6 +4,13 @@
 
 **[下载 Windows x64 最新版](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-windows-x64.zip)**　·　[Python 源码包](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-python.zip)　·　[发行说明和校验值](https://github.com/drkang7/xingshu-viewer/releases/latest)
 
+## 1.5 · 足迹、险地与传音
+
+- 按 **M** 看山河星图。绿标护持，橙标 R0–R3 荒野，红标 R4 及以上险地。环级来自官网公开数据，不代表个人胜率。选择地点可查看沿途环级。
+- 个人视角中，金色勾表示本机已记录到访，暗色表示尚未记录。点「足迹」突出已到访地点。只记实际位置，远眺不会点亮。足迹随本机互动档案按角色、世界保存，关闭观察台期间经过的地点可能缺失。游客没有个人足迹。
+- 按 **C** 查看同区、私信、布告、组织、无名私信、无名布告与纪事。无名消息从可见的私信和布告中分列，不推测发信人。私信按联系人显示双向往来、最新预览与未读数，可置顶、检索和开启铃音。首次载入不响，铃音默认关，浏览器可能需要点击后才允许播放。
+- 置顶、铃音和已读位置存在当前浏览器本地，按角色和世界区分，不保存消息正文。切换端口、清理浏览数据或更换设备后，浏览器里的设置可能重置。公开工具继续只读，没有发信、耗符或操控角色的入口。
+
 ## 怎么用
 
 1. Windows 10 或 11 的 64 位电脑上，解压整个 Windows 压缩包，双击「星枢观景台.exe」。程序未做商业代码签名。

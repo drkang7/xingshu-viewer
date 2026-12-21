@@ -94,3 +94,15 @@
   .dm-head{min-height:42px;padding-block:3px}.dm-head .dm-label{font-size:17px}
   .dm-search{margin-block:7px 0}.dm-count{padding-block:7px 2px}
 }
+.post-count{display:flex;justify-content:space-between;align-items:center;padding:9px 14px;gap:4px}
+.post-count .dm-count{padding:0}
+.post-switch{font:13px var(--ui);padding:5px 9px;color:#c5dbd7;border:1px solid #a0c9bd55;border-radius:6px;white-space:nowrap}
+.post-switch[aria-pressed=true]{color:#ffda90;border-color:#ffd88a88;background:#fdb64710}
+#mail .dm-dot,#channels button.unread:after,.tabbar button.unread:after{background:#e4504d;color:white}
+#jadeMini.has-new:after{content:"";position:absolute;right:2px;top:2px;width:9px;height:9px;background:#f75252;border-radius:50%}
+#channels,#mail .tabbar{min-width:0;gap:clamp(6px,.65vw,13px);overflow:auto;scrollbar-width:thin;padding-top:4px}
+#channels{flex:1;justify-content:space-between}
+#channels button{font-size:clamp(13px,.91vw,16px)}
+#mail .tabbar{justify-content:space-between}
+#mail .tabbar button{font-size:clamp(13px,1.15vw,18px)}
+@media(max-width:640px){#mail .tabbar{gap:10px;justify-content:flex-start}#mail .dm-head{gap:6px}.post-switch{padding:5px 6px}}
