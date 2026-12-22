@@ -1,4 +1,5 @@
 import {ledger} from './mailbox.js'
+import {reading,atEnd,anchor,restore} from './reading.js'
 import {$,S,h,btn,pic,field,empty,icon,plain,ugc,stamp,hash,limit,COMPANION,head as headIcon,BJ} from './core.js'
 import {inspect} from './data.js'
 import {directPeer,groups,UNROUTED,UNSIGNED,peerId} from './direct.js'
@@ -48,7 +49,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
   function viewing(id){
     if(!pane?.root.isConnected||document.hidden||displayed!==id||narrow.matches&&!showing)return false
     const log=pane.log
-    return log.scrollHeight-log.scrollTop-log.clientHeight<55
+    return atEnd(log)
   }
   function recount(){
     unread.clear()
@@ -105,17 +106,12 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     const log=h('div','scroll dm-log')
     log.setAttribute('aria-label','私信对话')
     log.tabIndex=0
-    const jump=btn('dm-jump','跳到最新消息',()=>{
-      log.scrollTop=log.scrollHeight
-      jump.hidden=true
-      focusId=''
-    },'最新消息 ↓')
-    jump.hidden=true
-    log.addEventListener('scroll',()=>{jump.hidden=log.scrollHeight-log.scrollTop-log.clientHeight<55})
+    const jump=btn('dm-jump','跳到最新消息',()=>{focusId=''},'最新消息 ↓')
+    const reader=reading(log,jump)
     log.addEventListener('scroll',readBottom)
     const right=h('div','dm-main',head,log,jump)
     const root=h('div','dm-layout',sidebar,right)
-    pane={root,contacts,search,count,head,log,jump}
+    pane={root,contacts,search,count,head,log,reader}
     return root
   }
   function contact(t,active){
@@ -129,6 +125,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
       h('span','dm-summary',
         h('span','dm-line',who,h('time','',dateLabel(hint.at))),
         h('span','dm-line',h('span','dm-preview',preview(hint)),pending?h('small','dm-dot',pending):null)))
+    entry.dataset.mid=t.peer
     entry.setAttribute('aria-current',String(active))
     if(active)pane.active=entry
     return entry
@@ -141,6 +138,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     text.dir='auto'
     const node=h('article','dm-message '+(outgoing?'outgoing':'incoming'),
       avatar(r.from_id||UNSIGNED,name),h('div','dm-stack',text,meta))
+    node.dataset.mid=r.id
     node.setAttribute('aria-label',plain((outgoing?'我':name)+' · '+(r.at||'')))
     if(matched)node.classList.add('match')
     if(selecting()){
@@ -158,24 +156,13 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     return node
   }
   function drawThread(t,keep){
-    const {log,head,jump}=pane
+    const {log,head,reader}=pane
     const same=displayed===t?.peer
-    const previous=log.scrollTop,bottom=log.scrollHeight-log.clientHeight-previous<55
-    const priorHead=log.firstElementChild
-    let anchor
-    if(keep&&same&&!bottom&&priorHead){
-      const top=log.getBoundingClientRect().top
-      for(const item of log.querySelectorAll('.dm-message')){
-        const bounds=item.getBoundingClientRect()
-        if(bounds.bottom>top){anchor={mid:item.querySelector('.dm-meta small').textContent,y:bounds.top};break}
-      }
-    }
     displayed=t?.peer||''
     head.replaceChildren()
     if(!t){
       head.append(h('b','','私信'))
-      log.replaceChildren(empty(query?'没有找到相符的私信':threads().length?'请选择一位道友':blank()))
-      jump.hidden=true
+      reader.show([empty(query?'没有找到相符的私信':threads().length?'请选择一位道友':blank())],null,false)
       return
     }
     const back=btn('dm-back','返回联系人',showList,icon('back',20),'道友')
@@ -207,16 +194,11 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
       if(sameId(row.id,focusId)){el.classList.add('current');focus=el}
       fragment.append(el)
     }
-    log.replaceChildren(fragment)
+    reader.show([...fragment.children],t.rows.at(-1)?.id,keep&&same)
     if(focus&&(!keep||!same)){
-      log.scrollTop=focus.getBoundingClientRect().top-log.getBoundingClientRect().top-(log.clientHeight-focus.offsetHeight)/2
-    }else if(keep&&same&&priorHead&&!bottom){
-      const match=anchor&&[...log.querySelectorAll('.dm-meta small')].find(item=>item.textContent===anchor.mid)
-      if(match)log.scrollTop+=match.closest('.dm-message').getBoundingClientRect().top-anchor.y
-      else log.scrollTop=previous
+      log.scrollTop+=focus.getBoundingClientRect().top-log.getBoundingClientRect().top-(log.clientHeight-focus.offsetHeight)/2
+      reader.update()
     }
-    else log.scrollTop=log.scrollHeight
-    jump.hidden=log.scrollHeight-log.clientHeight-log.scrollTop<55
   }
   function render(keep=true,filterChanged=false){
     if(!pane?.root.isConnected)return
@@ -238,16 +220,17 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     else S.unread.delete('dm')
     root.classList.toggle('dm-reading',!!current&&showing)
     count.textContent=query?'匹配到 '+list.length+' 组对话':'联系人 · '+list.filter(t=>t.peer!==UNROUTED&&t.peer!==UNSIGNED).length
-    const before=contacts.scrollTop
+    const before=contacts.scrollTop,mark=before>2&&anchor(contacts)
     pane.active=null
     const hadFocus=contacts.contains(document.activeElement)
     contacts.replaceChildren(...list.map(t=>contact(t,t===current)))
     if(!list.length)contacts.append(empty(query?'没有找到相符的私信':blank()))
-    contacts.scrollTop=filterChanged?0:before
+    if(filterChanged)contacts.scrollTop=0
+    else restore(contacts,mark,before)
     if(!keep&&!filterChanged)pane.active?.scrollIntoView({block:'nearest'})
     if(hadFocus)pane.active?.focus({preventScroll:true})
     drawThread(current,keep);readBottom()
   }
-  narrow.addEventListener('change',()=>render(false))
+  narrow.addEventListener('change',()=>render(true))
   return {mount,render,compact,reset,incoming,recount,release:()=>{pane=null}}
 }

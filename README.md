@@ -4,6 +4,11 @@
 
 **[下载 Windows x64 最新版](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-windows-x64.zip)**　·　[Python 源码包](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-python.zip)　·　[发行说明和校验值](https://github.com/drkang7/xingshu-viewer/releases/latest)
 
+## 1.5.1 · 传音阅读
+
+- 翻看旧消息时，收到新消息仍停在原来那一行。翻回最新位置或点击「回到最新」「有新消息」继续追新。
+- 同区、布告、组织、私信、无名消息和纪事使用相同的阅读规则。私信列表按联系人保留位置，多选分享时也能接着读。
+
 ## 1.5 · 足迹、险地与传音
 
 - 按 **M** 看山河星图。绿标护持，橙标 R0–R3 荒野，红标 R4 及以上险地。环级来自官网公开数据，不代表个人胜率。选择地点可查看沿途环级。

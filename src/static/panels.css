@@ -136,7 +136,9 @@
 #mail .tabbar{padding:16px var(--side) 0;gap:0;justify-content:space-between;border-bottom:1px solid var(--hair)}
 #mail .tabbar button{min-width:14%;font-size:18px}
 #mail .toolbar{margin:16px var(--side) 12px}
-.letters{padding:0 var(--side) 25px}
+.letters{padding:0 var(--side) 25px;overflow-anchor:none}
+#mail .letter-jump{position:absolute;bottom:78px;right:var(--side);z-index:2;background:#143944;color:#c5f3e0;border:1px solid #9ed1c155;padding:5px 12px;font-size:14px;border-radius:18px;box-shadow:0 2px 10px #0004}
+#mail .letter-jump:hover{border-color:var(--jade)}
 .letter{padding:16px 2px 19px;position:relative;border-bottom:1px solid var(--hair)}
 .letter-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:7px 11px;margin-bottom:6px}
 .letter-head time,.letter-head small{color:#adbfbe;font-size:12px}

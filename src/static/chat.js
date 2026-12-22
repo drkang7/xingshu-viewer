@@ -2,9 +2,11 @@ import {$,S,h,btn,bind,tag,icon,pic,on,emit,field,select,toast,plain,ugc,limit,s
 import {channelKey,loadChannel} from './data.js'
 import {play} from './scene.js'
 import {createInbox} from './directView.js'
+import {reading} from './reading.js'
 const names={room:'同区',dm:'私信',board:'布告',org:'组织',anonymous_dm:'无名私信',anonymous_board:'无名布告',events:'纪事'}
 let ch='room',search='',from='',selecting=false,failed=new Set(),currentId=''
 const selection=new Map()
+let letterReader
 const source=id=>id.replace(/^anonymous_/,'')
 const rows=()=>{
   if(ch==='events')return S.events
@@ -73,8 +75,8 @@ function actionBar(){
   if(selecting){
     const go=btn('chip solid','预览分享',preview,icon('share',15),'预览分享')
     go.disabled=!selection.size
-    n.append(btn('chip','取消',()=>{selecting=false;selection.clear();actionBar();renderLetters()}),go)
-  }else n.append(btn('chip','多选分享',()=>{selecting=true;actionBar();renderLetters()},icon('share',16),'多选分享'))
+    n.append(btn('chip','取消',()=>{selecting=false;selection.clear();actionBar();renderLetters(true)}),go)
+  }else n.append(btn('chip','多选分享',()=>{selecting=true;actionBar();renderLetters(true)},icon('share',16),'多选分享'))
 }
 function mark(r,node){
   const token=key(r)
@@ -106,20 +108,23 @@ function item(r){
       mark(r,line)
     }
   }
-  if(currentId===r.id)requestAnimationFrame(()=>line.scrollIntoView({block:'nearest'}))
+  line.dataset.mid=r.id
   return line
 }
 function renderLetters(keep=false){
   if(ch==='dm'){inbox.render(true);return}
   const list=$('longLetters')
   if(!list)return
-  const previous=list.scrollTop
   const q=search.trim().toLowerCase()
   const matching=rows().filter(r=>(!from||sid(r)===from)&&(!q||caption(r).toLowerCase().includes(q)||String(r.id)===q.replace(/^#/,'')))
-  list.replaceChildren(...matching.map(item))
-  if(!matching.length)list.append(empty(rows().length?'未找到相符的玉简':blank()))
-  if(keep)list.scrollTop=previous
-  else list.scrollTop=0
+  const entries=matching.map(item)
+  if(!entries.length)entries.push(empty(rows().length?'未找到相符的玉简':blank()))
+  letterReader.show(entries,matching[0]?.id,keep)
+  if(!keep&&currentId){
+    const current=list.querySelector('.letter.current')
+    if(current)list.scrollTop+=current.getBoundingClientRect().top-list.getBoundingClientRect().top
+    letterReader.update()
+  }
 }
 function senderOptions(){
   const ids=new Map()
@@ -134,6 +139,7 @@ function expanded(){
   const header=h('div','panelTop',pic('tools7'),h('div','',h('small','','星枢观景台'),h('h2','','传音玉简')),
     btn('icon-btn close','收起玉简',()=>emit('closeAll'),icon('close')))
   if(ch==='dm'){
+    letterReader=null
     mail.replaceChildren(header,tabs(),inbox.mount(currentId),foot)
     actionBar();inbox.render(false);short()
     return
@@ -148,7 +154,9 @@ function expanded(){
     tools.prepend(group)
   }
   const list=h('div','scroll letters');list.id='longLetters'
-  mail.replaceChildren(header,tabs(),tools,list,foot)
+  const jump=btn('letter-jump','回到最新消息',null)
+  letterReader=reading(list,jump,true)
+  mail.replaceChildren(header,tabs(),tools,list,jump,foot)
   actionBar();renderLetters()
 }
 function open({ch:next,mid='',share=false}={}){
@@ -166,7 +174,7 @@ function closeModal(){
   $('modal').replaceChildren();$('modal').hidden=true
 }
 function close(){
-  closeModal();inbox.release()
+  closeModal();inbox.release();letterReader=null
   document.body.classList.remove('reading')
   $('mail').hidden=true;$('mail').replaceChildren()
   currentId='';selecting=false;selection.clear()
