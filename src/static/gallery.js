@@ -1,5 +1,5 @@
 // A local portrait gallery. It never changes the live roster, location or battle state.
-import {S,h,btn,icon,on,artReady,clamp,equipped,COMPANION,look,hasPeer,limit,identity} from './core.js'
+import {S,h,btn,icon,on,artReady,clamp,COMPANION,look,hasPeer,limit,identity} from './core.js'
 import {Rig} from './rig.js'
 import {paintPortrait} from './portrait.js'
 
@@ -24,8 +24,7 @@ document.body.append(dialog)
 let rig,view='whale',loop=0,last=0,W=0,H=0,anchor=0,z=0,dest=0,panX=0,panY=0,sx=0,sy=0
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 const drawKeys=()=>{
-  const silk=equipped().some(a=>/轻纱|纱衣|披帛/.test(a.name))
-  return [look()==='hero'&&silk?'hero_silk':look(),look(true)]
+  return [look(),look(true)]
 }
 function resize(){
   W=dialog.clientWidth;H=dialog.clientHeight

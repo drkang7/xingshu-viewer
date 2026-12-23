@@ -165,7 +165,8 @@ def main():
             return report("道籍暂不可用。请确认所选目录已在星枢仙界完成入界，且使用官方站点。",quiet)
         del ok
         # Separate loopback origins per installation, identity and epoch-independent profile.
-        digest=hashlib.sha256((BUILD+"\0"+os.path.normcase(str(path))+"\0"+actor).encode()).hexdigest()
+        # Keep saved preferences across upgrades. running() still verifies the actual build.
+        digest=hashlib.sha256(("xingshu-jing-4.5.1"+"\0"+os.path.normcase(str(path))+"\0"+actor).encode()).hexdigest()
         key=digest[:24]
         port=args.port if args.port is not None else 12800+int(digest[-8:],16)%26000
         if not 1024<=port<=65500:

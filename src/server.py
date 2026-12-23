@@ -18,7 +18,8 @@ from urllib import error, parse, request
 BASE = Path(__file__).resolve().parent
 STATIC = BASE / "static"
 ORIGIN = "https://xian.orzi.me"
-BUILD = "xingshu-jing-4.5.1"
+from releases import VERSION, ReleaseCheck
+BUILD = "xingshu-jing-" + VERSION
 ID = re.compile(r"[a-zA-Z0-9_:-]{1,64}")
 CHANNELS = ("room", "dm", "board", "org")
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -688,6 +689,10 @@ class Handler(BaseHTTPRequestHandler):
                 if any(sec.encode("utf-8") in content for sec in self.server.relay.creds.redact):
                     return self.json_reply(403, failure("REDACTED"))
             return self.respond(200, TYPES[f.suffix], content, f.suffix in (".webp", ".woff2"))
+        if path == "/api/viewer-release":
+            if query not in ("", "manual=1"):
+                return self.json_reply(400, failure("ARGUMENT"))
+            return self.json_reply(200, self.server.releases.read(manual=bool(query)))
         if path not in ("/api/affinity", "/api/world", "/api/me", "/api/health", "/api/inspect",
                         "/api/messages", "/api/stream", "/api/contracts"):
             return self.json_reply(404, failure("NOT_FOUND"))
@@ -770,6 +775,7 @@ def create_server(preferred=8766, credentials=None):
         except OSError:
             continue
         httpd.public = credentials is None or getattr(credentials,"path",False) is None
+        httpd.releases = ReleaseCheck(secure_opener)
         httpd.relay = Relay(credentials or Credentials())
         actor, _ = httpd.relay.creds.get()
         if actor and not getattr(httpd, "public", False):

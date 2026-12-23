@@ -5,19 +5,19 @@ import {gleam,star} from './effects.js'
 
 export function framing(W,H,view,zoom=0,dx=0,dy=0){
   const narrow=W/H<.96,pair=view==='pair',cat=view==='cat'
-  const full=Math.min(H*(narrow?.656:.803),W*(pair?(narrow?.742:.546):(narrow?1.265:.81)))
+  const full=Math.min(H*(narrow?.656:.803),W*(pair?(narrow?.666:.50):(narrow?1.265:.81)))
   const foot0=narrow?Math.min(H*.895,H*.556+full*.5):H*.879
-  const center0=W*(narrow?.5:.638)
+  const center0=W*(narrow?.5:.620)
   const max=pair?Math.min(3.25*H,W*1.75):Math.min(H*3.45,W*3.32)
   const z=clamp(zoom,0,1.42),k=Math.min(1,z),ease=k*k*(3-2*k)
   const height=full*Math.pow(max/full,z),eyeLine=pair?.107:cat?.101:.111
   const lift=clamp((z-1)*1.1,0,.48)
   const eyeY=(foot0-full*(1-eyeLine))*(1-k)+H*(narrow?.37:cat?.431:.387)*k+H*lift*.15
   const focusX=(pair?.5:narrow?(cat?.44:.56):cat?.50:.591)*W
-  const center=center0*(1-ease)+(focusX-height*(pair?.013:cat?.121:-.093))*ease
+  const center=center0*(1-ease)+(focusX)*ease
   const panX=Math.max(0,height*.41-full*.31),panY=Math.max(0,height-full)
   return {height,foot:eyeY+height*(1-eyeLine)+clamp(dy,-panY,.26*panY),
-    center:center+clamp(dx,-panX,panX),shift:pair?height*(.283-.052*ease):0}
+    center:center+clamp(dx,-panX,panX),shift:pair?height*(.294-.10*ease):0}
 }
 function ripple(base,x,y,h,t,col){
   gleam(base,x,y,h*.4,h*.054,col,.48)
@@ -48,8 +48,8 @@ export function paintPortrait({rig,base,lights,W,H,view,arts,ids,t,zoom=0,panX=0
   lights.globalCompositeOperation='screen'
   for(const p of characters){
     const {art,x,y,h,mode,phase,col}=p
-    const flip=art==='whale'&&mode===1||art.startsWith('hero')&&mode===3?-1:1
-    const origin=(mode===3?-.093:.121),eye=flip*(art==='veil'?.026:art==='whale'?-.093:art.startsWith('hero')?.121:0)
+    const flip=art==='pine'&&mode===1||art==='maple'&&mode===3?-1:1
+    const origin=0,eye=flip*(art==='veil'?.026:art==='pine'?-.066:art==='maple'?.023:0)
     const cx=x+(origin-eye)*h+(1-entry)*h*(mode===3?.06:-.06),cy=y-h*.5
     const body={art,flip,x:cx,y:cy,h,mode,actorId:mode===3?ids[1]:ids[0],glow:.022}
     gleam(base,cx,cy,h*.54,h*.59,col,.193)

@@ -1,7 +1,37 @@
 import {S,emit,toast,people,here,equipped,ugc,identity,local} from './core.js'
 
 import {mergeDirect} from './direct.js'
-const directRoutes=new Map()
+import {letterBox} from './letters.js'
+ import {hydrate} from './affinity.js'
+ let archive,archiveKey=''
+ function rememberMail(rows,all=false){
+   const ids=new Set(rows.map(m=>String(m.id)))
+   const messages=S.messages.get('dm')||[]
+   if(archiveKey!==JSON.stringify([S.epoch,S.me.id]))return
+   const toSave=all?messages:messages.filter(r=>ids.has(String(r.id)))
+   for(const row of toSave){
+     if(!row.anonymous&&row.from_id===S.me.id&&row.target_id&&!row.to_name)
+       row.to_name=S.names.get(row.target_id)||''
+   }
+   archive?.save(toSave)
+ }
+ async function openMail(){
+   if(!S.epoch||S.guest||!S.me.id)return
+   const key=JSON.stringify([S.epoch,S.me.id])
+   if(archiveKey===key)return
+   archiveKey=key
+   const store=letterBox(S.me.id,S.epoch,false,()=>toast('本地私信存储不可用，当前页仍可查看'))
+   const live=()=>archiveKey===key&&JSON.stringify([S.epoch,S.me.id])===key
+   hydrate(S,readArchive).then(()=>{if(live())emit('messages',{ch:'dm',routing:true})})
+   const history=await store.read()
+   if(!live())return
+   archive=store
+   const current=S.messages.get('dm')||[]
+   S.messages.set('dm',mergeDirect(history,current,directRoutes,S.me.id))
+   rememberMail([],true)
+   emit('messages',{ch:'dm',routing:true})
+ }
+ const directRoutes=new Map()
 let generation=0
 function rememberRoutes(actor,epoch,entries){
   if(!actor||actor!==S.me.id||epoch&&S.epoch&&epoch!==S.epoch)return
@@ -18,7 +48,7 @@ function rememberRoutes(actor,epoch,entries){
   if(!changed||!list?.length)return
   const merged=mergeDirect(list,[],directRoutes,actor)
   if(merged.some((r,i)=>r.target_id!==list[i]?.target_id)){
-    S.messages.set('dm',merged)
+    S.messages.set('dm',merged);rememberMail([],true)
     plan('dm-join',100,()=>emit('messages',{ch:'dm',routing:true}))
   }
 }
@@ -133,7 +163,7 @@ async function refreshWorld(){
   return true
 }
 function resetEpoch(){
-  generation++;directRoutes.clear();sampled.clear()
+  generation++;archive=undefined;archiveKey='';directRoutes.clear();sampled.clear()
   for(const timer of scheduled.values())clearTimeout(timer)
   scheduled.clear()
   S.messages.clear();S.detail.clear();S.detailsAt.clear();S.names.clear();S.events=[];S.unread.clear()
@@ -143,6 +173,7 @@ async function refreshMe(){
   const v=await read('me')
   if(!v||!v.data?.me?.id)return false
   const prev=S.zone, before=S.me
+  if(before.id&&before.id!==v.data.me.id){location.reload();return false}
   S.d=v.data;S.me=v.data.me;S.self=v.data.me_detail||{}
   S.fx=S.self.active_effects||{};S.zone=S.d.zone.id
   S.readAt=v.observed_at*1000
@@ -176,6 +207,7 @@ export async function refresh(force=false){
   S.syncing=true
   try{
     await Promise.all([!S.guest&&(force||Date.now()>meDue)?refreshMe():true,force||Date.now()>worldDue?refreshWorld():true])
+    openMail()
     if(!S.initial&&(S.zone||S.world.zones)){
       S.initial=true
       if(!S.zone){S.away=Object.keys(S.world.zones)[0];toast(S.guest?'公开观景 · 按 M 游览山河':'未取得个人视角，暂览公开山河')}
@@ -226,7 +258,11 @@ export async function loadChannel(ch,notify=true){
   const rows=(res.data.messages||[]).sort((a,b)=>b.id-a.id)
   for(const r of rows)known(r)
   const fresh=rows.filter(m=>!old.has(String(m.id))&&m.id>(oldRows?.[0]?.id||0))
-  if(ch==='dm')S.messages.set(key,mergeDirect(oldRows||[],rows,directRoutes,S.me.id))
+  if(ch==='dm'){
+     if(res.data.world_epoch&&S.epoch&&res.data.world_epoch!==S.epoch)return
+     S.messages.set(key,mergeDirect(oldRows||[],rows,directRoutes,S.me.id))
+     rememberMail(rows)
+   }
   else S.messages.set(key,[...rows,...(oldRows||[]).filter(m=>!rows.some(i=>String(i.id)===String(m.id)))].sort((a,b)=>b.id-a.id).slice(0,220))
   if(oldRows&&notify&&fresh.length){
     for(const m of fresh)if(!m.outgoing&&m.from_id!==S.me.id)
@@ -256,7 +292,7 @@ function instantMessage(e,ch){
     at:e.at,ugc:e.ugc,...(ch==='dm'?{target_id:e.target_id}:{})}
   if(ch==='dm'){
     S.messages.set(key,mergeDirect(previous,[msg],directRoutes,S.me.id))
-    emit('directIncoming',[msg])
+    rememberMail([msg]);emit('directIncoming',[msg])
   }else S.messages.set(key,[msg,...previous].slice(0,220))
   if(ch!=='dm'||msg.from_id!==S.me.id)S.unread.add(key)
   emit('message',{ch,msg});emit('messages',{ch})
@@ -264,7 +300,7 @@ function instantMessage(e,ch){
 function eventArrived(e){
   const ch=/^say_(room|dm|org|board)$/.exec(e.kind)?.[1]
   if(ch){
-    if(!document.hidden)instantMessage(e,ch)
+    if(ch==='dm'||!document.hidden)instantMessage(e,ch)
     if(ch==='org'&&S.panel==='roster'&&e.ref?.org_id!==S.org)plan('sampleCircles',2400,sampleCircles)
     plan('ch-'+ch,320,()=>loadChannel(ch))
     plan('trailing-'+ch,10500,()=>loadChannel(ch))

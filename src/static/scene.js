@@ -32,7 +32,7 @@ const animalArt=p=>{
   return /猿|猴/.test(name)?0:/狼|狐/.test(name)?1:/鹿|麒|冰魄/.test(name)?2:/鸟|鹰|凤|鹤|雀/.test(name)?3:/蛟|蛇|蟒/.test(name)?4:/蝎|蛛|甲|虫/.test(name)?5:/虎|豹/.test(name)?6:/龙/.test(name)?7:8
 }
 export function actorArt(p,index=0){
-  if(p.id===S.me.id)return look()!=='hero'?look():(S.me.cult?'meditate':'hero')+(equipped().some(a=>/轻纱|纱衣|披帛/.test(a.name))?'_silk':'')
+  if(p.id===S.me.id)return look()
   if(p.id===COMPANION)return look(true)
   if(p.kind==='npc')return 'npc'+(/掌柜|商/.test(p.name)?3:/药|医/.test(p.name)?1:/守|卫/.test(p.name)?2:0)
   if(p.kind==='beast'||p.type==='beast')return /狐/.test(p.name)?'fox':'beasts'+animalArt(p)
@@ -105,7 +105,7 @@ function layout(){
   const closePair=paired&&small&&W<H
   if(me){
     list.push({data:S.me,id:S.me.id,kind:'actor',main:true,art:actorArt(S.me),
-      u:closePair?-Math.min(.093,W*.18/wide):paired?-.088:0,v:small?.715:.826,size:S.me.cult&&look()==='hero'?.327:.408})
+      u:closePair?-Math.min(.093,W*.18/wide):paired?-.088:0,v:small?.715:.826,size:S.me.cult?.388:.408})
   }
   if(whale)list.push({data:whale,id:whale.id,kind:'actor',whale:true,art:look(true),
     u:closePair?Math.min(.098,W*.194/wide):paired?.098:.175,v:small?.703:.803,size:.383})
@@ -314,9 +314,9 @@ function draw(p,q,t){
   const gauze=/轻纱|纱衣|星铃/.test(dressed)
   if(gauze)gleam(under,x,y-h*.5,h*.54,h*.76,'#ffbfd8',.42)
   const direction=p.u<0?1:-1
-  const flip=p.main||p.whale?(p.art==='whale'&&p.main||p.art.startsWith('hero')&&p.whale?-1:1):isObj?1:beast?-direction:['people1','people2','npc1','npc3','crowd1','visitors1','visitors3','guests0','guests3','adepts1','adepts3'].includes(p.art)?-direction:direction
+  const flip=p.main||p.whale?(p.art==='pine'&&p.main||p.art==='maple'&&p.whale?-1:1):isObj?1:beast?-direction:['people1','people2','npc1','npc3','crowd1','visitors1','visitors3','guests0','guests3','adepts1','adepts3'].includes(p.art)?-direction:direction
   const rigMode=p.main?(S.me.cult?2:1):p.whale?3:isObj?0:4
-  const di=(p.art.startsWith('hero')?-.074:p.art==='whale'?.068:0)*flip
+  const di=(p.art==='maple'?-.021:p.art==='pine'?.061:0)*flip
   rig.draw({x:x+h*di,y:y-h*.5,h,art:p.art,mode:rigMode,actorId:p.id,focus:q.focus,flip,
     fog:p.kind==='vista'?clamp(.10+(.78-p.v)*1.5,.08,.49):p.main||p.whale||q.focus?0:clamp((.772-p.v)*1.47,0,.46),
     glow:gauze?.095:p.whale?.055:0,veil:p.data.veiled?1:0,

@@ -1,3 +1,4 @@
+import {pastCorrespondents} from './affinity.js'
 import {ledger} from './mailbox.js'
 import {reading,atEnd,anchor,restore} from './reading.js'
 import {$,S,h,btn,pic,field,empty,icon,plain,ugc,stamp,hash,limit,COMPANION,head as headIcon,BJ} from './core.js'
@@ -17,8 +18,14 @@ const sameId=(x,y)=>String(x)===String(y)
 const title=t=>t.peer===UNSIGNED?'匿影来信':t.peer===UNROUTED?'收件人待确认':t.name||S.names.get(t.peer)||t.peer
 const nickname=title
 const box=ledger(()=>S.me.id&&S.epoch?'viewer:'+S.epoch+':'+S.me.id:'')
-const threads=()=>groups((S.messages.get('dm')||[]).filter(r=>!r.anonymous),S.me.id)
-  .sort((a,b)=>Number(box.pinned(b.peer))-Number(box.pinned(a.peer)))
+function threads(includePast=false){
+   const list=groups((S.messages.get('dm')||[]).filter(r=>!r.anonymous),S.me.id)
+   if(includePast){
+     const seen=new Set(list.map(t=>t.peer))
+     for(const t of pastCorrespondents(S))if(!seen.has(t.peer))list.push(t)
+   }
+   return list.sort((a,b)=>Number(box.pinned(b.peer))-Number(box.pinned(a.peer)))
+ }
 const portraitColors=['fern','sand','lilac','sea','rose','slate']
 function avatar(id,name){
   const face=h('span','dm-face')
@@ -123,8 +130,8 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
       ()=>goto(t,t.matches?.at(-1)?.id||''),
       avatar(t.peer,title(t)),
       h('span','dm-summary',
-        h('span','dm-line',who,h('time','',dateLabel(hint.at))),
-        h('span','dm-line',h('span','dm-preview',preview(hint)),pending?h('small','dm-dot',pending):null)))
+        h('span','dm-line',who,h('time','',hint?dateLabel(hint.at):'')),
+        h('span','dm-line',h('span','dm-preview',hint?preview(hint):'曾往来 '+t.count+' 条 · 未留正文'),pending?h('small','dm-dot',pending):null)))
     entry.dataset.mid=t.peer
     entry.setAttribute('aria-current',String(active))
     if(active)pane.active=entry
@@ -169,11 +176,17 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     const line=h('div','dm-person',h('strong','dm-label',title(t)),
       t.peer===COMPANION?h('span','dm-special','关注'):null)
     head.append(back,h('div','dm-head-text',line,
-      h('small','',t.peer===UNSIGNED?'未署名的来信分列于此，可能来自不同道友':t.peer===UNROUTED?'未取得对应的传音回执，暂不归入任何道友':t.peer+'  ·  '+t.rows.length+' 条往来')))
-    const pin=btn('post-switch','置顶会话',()=>{box.toggle(t.peer);render(true);notify()},box.pinned(t.peer)?'取消置顶':'置顶')
+      h('small','',t.peer===UNSIGNED?'未署名的来信分列于此，可能来自不同道友':t.peer===UNROUTED?'未取得对应的传音回执，暂不归入任何道友':t.peer+'  ·  '+(t.rows.length?'已存 '+t.rows.length+' 条':'曾往来 '+t.count+' 条'))))
+    const first=btn('post-switch','查看最早一条私信',()=>{log.scrollTop=0;reader.update()},'最早')
+     if(t.rows.length>1)head.append(first)
+     const pin=btn('post-switch','置顶会话',()=>{box.toggle(t.peer);render(true);notify()},box.pinned(t.peer)?'取消置顶':'置顶')
     pin.setAttribute('aria-pressed',String(box.pinned(t.peer)))
     head.append(pin)
-    const hits=t.matches||[]
+    if(!t.rows.length){
+       reader.show([empty('曾往来 '+t.count+' 条。旧存档只记录了往来编号，未保存正文。收到新信后会在此续存。')],null,false)
+       return
+     }
+     const hits=t.matches||[],matches=new Set(hits)
     if(hits.length){
       let i=hits.findIndex(r=>sameId(r.id,focusId))
       if(i<0)i=hits.length-1
@@ -182,7 +195,12 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
         btn('','上一处',()=>cycle(-1),icon('back',15)),h('small','',i+1+' / '+hits.length),
         btn('','下一处',()=>cycle(1),icon('forward',15))))
     }
-    const fragment=document.createDocumentFragment()
+    const previous=pane.drawn
+     const signature=[title(t),S.me.name,S.look,query,focusId].join('\n')
+     if(same&&keep&&!selecting()&&previous?.signature===signature&&previous.rows.length===t.rows.length&&
+        previous.rows.every((r,i)=>r.id===t.rows[i].id&&r.at===t.rows[i].at&&r.from_id===t.rows[i].from_id&&body(r)===body(t.rows[i])))return
+     pane.drawn=selecting()?null:{signature,rows:t.rows}
+     const fragment=document.createDocumentFragment()
     let day='',focus=null
     for(const row of t.rows){
       const date=dayOf(row.at)
@@ -190,7 +208,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
         day=date
         fragment.append(h('div','dm-day',date===BJ().toISOString().slice(0,10)?'今天':date))
       }
-      const el=bubble(row,t,hits.includes(row))
+      const el=bubble(row,t,matches.has(row))
       if(sameId(row.id,focusId)){el.classList.add('current');focus=el}
       fragment.append(el)
     }
@@ -202,15 +220,19 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
   }
   function render(keep=true,filterChanged=false){
     if(!pane?.root.isConnected)return
-    const all=threads(),{contacts,count,root}=pane
+    const all=threads(true),{contacts,count,root}=pane
     for(const id of unread.keys())if(!all.some(t=>t.peer===id))unread.delete(id)
     const list=all.filter(t=>{
-      if(!query||[title(t),nickname(t),t.peer].some(s=>plain(s).toLowerCase().includes(query)))return true
+      if(!query)return true
+       const names=[title(t),nickname(t),t.peer,S.names.get(t.peer),...t.rows.map(r=>mine(r)?r.to_name:r.from_name)].map(s=>plain(s).toLowerCase())
+       t.rank=names.includes(query)?0:names.some(s=>s.includes(query))?1:2
+       if(t.rank<2)return true
       t.matches=t.rows.filter(r=>body(r).toLowerCase().includes(query)||sameId(r.id,query.replace(/^#/,'')))
       return !!t.matches.length
     })
-    const focused=focusId&&list.find(t=>t.rows.some(r=>sameId(r.id,focusId)))
-    let current=focused||list.find(t=>t.peer===peer)||list[0]
+    if(query)list.sort((a,b)=>a.rank-b.rank)
+     const focused=focusId&&list.find(t=>t.rows.some(r=>sameId(r.id,focusId)))
+    let current=focused||(filterChanged&&query?list[0]:list.find(t=>t.peer===peer))||list[0]
     if(current){
       if(filterChanged||current.peer!==peer&&!focused)focusId=current.matches?.at(-1)?.id||''
       peer=current.peer

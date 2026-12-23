@@ -40,7 +40,18 @@ function ledger(s){
   }
   return book
 }
-export function resetEvidence(s){states.delete(s)}
+// Historical counts restore a contact only, never a made-up message.
+ export function pastCorrespondents(s){
+   const book=ledger(s),rows=new Map()
+   if(book)for(const r of book.dm.values()){
+     if(!r.saved)continue
+     const id=r.from===book.me?r.to:r.from
+     if(!rows.has(id))rows.set(id,{peer:id,rows:[],count:0,lastId:0})
+     const t=rows.get(id);t.count++;t.lastId=Math.max(t.lastId,Number(r.id))
+   }
+   return [...rows.values()].sort((a,b)=>b.lastId-a.lastId)
+ }
+ export function resetEvidence(s){states.delete(s)}
 
 // Database rows arrive in sequence order. Replays and more precise receipts
 // replace a single identity, exactly as the realtime path does.

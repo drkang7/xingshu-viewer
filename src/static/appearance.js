@@ -1,6 +1,6 @@
 import {$,S,h,btn,icon,pic,head,on,emit,limit,toast,look,COMPANION,setLook,identity,select} from './core.js'
 
-const styles=[['hero','灵猫'],['whale','白鲸'],['people0','行者'],['people1','听雨'],['adepts2','赤甲'],['visitors3','照影'],['veil','无相']]
+const styles=[['maple','丹枫'],['pine','松岚'],['people0','行者'],['people1','听雨'],['adepts2','赤甲'],['visitors3','照影'],['veil','无相']]
 const known=k=>styles.some(([art])=>k===art)
 const valid=id=>typeof id==='string'&&/^p_[A-Za-z0-9_-]{1,60}$/.test(id)&&id!==S.me.id
 let key='',prefs,first=false
@@ -25,9 +25,10 @@ function sync(){
     key=current
     let data
     try{data=JSON.parse(localStorage.getItem(key))}catch{}
+    // Retired IDs and invalid preferences fall back to the new public cast.
     first=!known(data?.self)
-    prefs={self:known(data?.self)?data.self:S.me.gender==='female'?'people1':'people0',
-      friend:known(data?.friend)?data.friend:'whale',
+    prefs={self:known(data?.self)?data.self:S.me.gender==='female'?'maple':'pine',
+      friend:known(data?.friend)?data.friend:((known(data?.self)?data.self==='pine':S.me.gender!=='female')?'maple':'pine'),
       follow:valid(data?.follow)||data?.follow==='off'?data.follow:'guard'}
     apply()
   }else if((target(prefs.follow)||'!none')!==COMPANION)apply()

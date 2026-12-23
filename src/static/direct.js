@@ -3,7 +3,8 @@
 export const UNSIGNED = '@unsigned'
 export const UNROUTED = '@unrouted'
 export const peerId=id=>typeof id==='string'&&id.length<=64&&/^(?:p|npc|roam)_[A-Za-z0-9_-]{1,62}$/.test(id)?id:''
-const recipient=r=>peerId(r.to_id)||peerId(r.target_id)
+const compare=(a,b)=>String(a).length-String(b).length||(String(a)>String(b)?1:String(a)<String(b)?-1:0)
+ const recipient=r=>peerId(r.to_id)||peerId(r.target_id)
 export function directPeer(row,me){
   if(!me||row?.channel!=='dm')return ''
   if(row.anonymous&&!row.outgoing&&row.from_id!==me)return UNSIGNED
@@ -27,15 +28,20 @@ export function mergeDirect(previous,incoming,routes,me){
     }
     if(old&&old.from_id!==from)continue
     const r={...old,...v,from_id:from}
-    if(old?.at?.length>v.at?.length)r.at=old.at
-    if(old?.ugc?.text!=null&&v.ugc?.text==null)r.ugc=old.ugc
+    if(old){
+      if(old.recovered&&!v.recovered&&v.at&&v.ugc)delete r.recovered
+       if(!v.at||old.at?.length>v.at?.length)r.at=old.at
+       r.from_name||=old.from_name;r.to_name||=old.to_name
+       const hasBody=x=>typeof x==='string'?x:x?.text||x?.fenced
+       if(!hasBody(v.ugc)&&hasBody(old.ugc))r.ugc=old.ugc
+     }
     if(r.from_id===me){
       const to=recipient(v)||recipient(old||{})||(!r.anonymous&&peerId(routes.get(id)))
       if(to)r.target_id=to
     }
     if(directPeer(r,me))all.set(id,r)
   }
-  return [...all.values()].sort((a,b)=>Number(b.id)-Number(a.id)).slice(0,220)
+  return [...all.values()].sort((a,b)=>compare(b.id,a.id))
 }
 
 export function groups(rows,me){
@@ -48,9 +54,9 @@ export function groups(rows,me){
     thread.rows.push(row)
   }
   for(const t of peers.values()){
-    t.rows.sort((a,b)=>Number(a.id)-Number(b.id))
+    t.rows.sort((a,b)=>compare(a.id,b.id))
     t.last=t.rows.at(-1)
-    t.name=t.rows.findLast(r=>r.from_id===t.peer&&r.from_name)?.from_name||''
+    t.name=t.rows.findLast(r=>r.from_id===t.peer&&r.from_name)?.from_name||t.rows.findLast(r=>r.from_id===me&&r.to_name)?.to_name||''
   }
-  return [...peers.values()].sort((a,b)=>Number(a.peer===UNROUTED)-Number(b.peer===UNROUTED)||b.last.id-a.last.id)
+  return [...peers.values()].sort((a,b)=>Number(a.peer===UNROUTED)-Number(b.peer===UNROUTED)||compare(b.last.id,a.last.id))
 }

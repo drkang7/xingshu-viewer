@@ -70,13 +70,12 @@ export function setLook(self,other,peer){
   COMPANION=peer&&peer!==S.me.id?peer:'!none'
 }
 export const hasPeer=()=>COMPANION!=='!none'
-export const look=(peer=false)=>peer?(S.peerLook||'whale'):(S.look||'people0')
-const crops={veil:[.56,.087],hero:[.68,.112],whale:[.36,.11],people0:[.61,.117],people1:[.60,.12],adepts2:[.48,.12],visitors3:[.57,.13]}
+export const look=(peer=false)=>peer?(S.peerLook||'maple'):(S.look||'people0')
+const crops={veil:[.56,.087],maple:[.534,.098],pine:[.402,.094],people0:[.61,.117],people1:[.60,.12],adepts2:[.48,.12],visitors3:[.57,.13]}
 const portraits=new Map()
 export function head(peer=false){
   const key=look(peer), node=h('img','')
   node.alt='';node.draggable=false
-  if(key==='hero'){node.src=src('portrait');return node}
   if(!portraits.has(key))portraits.set(key,artReady(key).then(image=>{
     if(!image)return src('daoSeal')
     const c=h('canvas','');c.width=c.height=180
@@ -93,10 +92,10 @@ export function head(peer=false){
 }
 const images=new Map(), panoramas=[]
 export const nights=['spirit_market','central_plaza','cave','tea_house','herb_garden','qingyun_gate','azure_sword_peak','craft_valley','sunken_port','ancient_sword_tomb','lingxi_town','west_courier_town','beiguan_post']
-const known=new Set([...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','hero','meditate','veil','whale','portrait','fox','hero_silk','meditate_silk','palm','handblade','daoSeal','museSea',
+const known=new Set([...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','maple','pine','veil','fox','palm','handblade','daoSeal','museSea',
   ...['people','npc','crowd','adepts','guests','visitors','waveFx','embersFx'].flatMap(prefix=>[0,1,2,3].map(i=>prefix+i)),
   ...['things','tools','props','beasts','town','mount','jewelry'].flatMap(prefix=>Array.from({length:9},(_,i)=>prefix+i))])
-export const src=k=>known.has(k)?'/static/art/'+(k==='whale'?'whale-tail':k)+'.webp':''
+export const src=k=>known.has(k)?'/static/art/'+k+(['maple','pine'].includes(k)?'.png':'.webp'):''
 export function pic(k,cls='') {
   if(k==='portrait'){const node=head();node.className=cls;return node}
   const n=h('img',cls);n.alt='';n.draggable=false
