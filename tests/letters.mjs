@@ -16,3 +16,16 @@ assert.equal(pastCorrespondents(s)[0].peer,peer)
 s.epoch='b'
 assert.deepEqual(pastCorrespondents(s),[])
 console.log('PASS · 551 unique letters, outgoing only, deduplication, missing bodies and old contacts')
+
+const receipt={id:1,channel:'dm',from_id:me,target_id:peer,at:'12:00',ugc:{fenced:'简短回执'}}
+const message={...first,at:'2026-12-24 12:00'}
+for(const [a,b] of [[receipt,message],[message,receipt]]){
+  const [merged]=mergeDirect([a],[b],routes,me)
+  assert.equal(merged.ugc.text,first.ugc.text)
+  assert.equal(merged.at,message.at)
+}
+const anon={id:42,channel:'dm',anonymous:true,from_id:peer,ugc:{text:'匿名'}}
+const [hidden]=mergeDirect([anon],[{...anon,ugc:null}],routes,me)
+assert.equal(hidden.from_id,undefined)
+assert.equal(hidden.ugc.text,'匿名')
+console.log('PASS · full body before and after a short receipt, anonymous body preserved')

@@ -4,6 +4,10 @@
 
 **[下载 Windows x64 最新版](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-windows-x64.zip)**　·　[Python 源码包](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-python.zip)　·　[发行说明和校验值](https://github.com/drkang7/xingshu-viewer/releases/latest)
 
+## 1.6.1 · 私信补全
+
+同一条私信有多个来源时，优先保留完整正文与时间。迟到的简短回执也能补上收件人，匿名来信始终隔离。
+
 ## 1.6.0 · 留信与新装
 
 - **C → 私信**。已接收的私信会留在这个浏览器里，跨刷新累积。可以搜道号、旧称、编号和正文。点「最早」看第一条留存，点「回到最新」回到末尾。切换联系人和翻阅旧信不会删除原文。

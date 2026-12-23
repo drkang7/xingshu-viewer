@@ -3,7 +3,13 @@
 export const UNSIGNED = '@unsigned'
 export const UNROUTED = '@unrouted'
 export const peerId=id=>typeof id==='string'&&id.length<=64&&/^(?:p|npc|roam)_[A-Za-z0-9_-]{1,62}$/.test(id)?id:''
-const compare=(a,b)=>String(a).length-String(b).length||(String(a)>String(b)?1:String(a)<String(b)?-1:0)
+// Prefer the actual message body over a preview or an empty receipt.
+ function bestBody(old,next){
+   const grade=x=>x?.text?3:x?.fenced?2:typeof x==='string'&&x?1:0
+   if(old?.recovered&&!next.recovered&&grade(next.ugc))return next.ugc
+   return grade(old?.ugc)>grade(next.ugc)?old.ugc:next.ugc
+ }
+ const compare=(a,b)=>String(a).length-String(b).length||(String(a)>String(b)?1:String(a)<String(b)?-1:0)
  const recipient=r=>peerId(r.to_id)||peerId(r.target_id)
 export function directPeer(row,me){
   if(!me||row?.channel!=='dm')return ''
@@ -23,17 +29,16 @@ export function mergeDirect(previous,incoming,routes,me){
     const id=String(v.id),old=all.get(id)
     const from=v.outgoing===true?me:v.from_id
     if(v.anonymous&&from!==me){
-      all.set(id,{id:v.id,channel:'dm',anonymous:true,from_name:'匿影来信',at:v.at,ugc:v.ugc})
+      all.set(id,{id:v.id,channel:'dm',anonymous:true,from_name:'匿影来信',at:v.at||old?.at,ugc:bestBody(old,v)})
       continue
     }
     if(old&&old.from_id!==from)continue
     const r={...old,...v,from_id:from}
     if(old){
       if(old.recovered&&!v.recovered&&v.at&&v.ugc)delete r.recovered
-       if(!v.at||old.at?.length>v.at?.length)r.at=old.at
+      if(!v.at||old.at?.length>v.at?.length&&!old.recovered)r.at=old.at
        r.from_name||=old.from_name;r.to_name||=old.to_name
-       const hasBody=x=>typeof x==='string'?x:x?.text||x?.fenced
-       if(!hasBody(v.ugc)&&hasBody(old.ugc))r.ugc=old.ugc
+      r.ugc=bestBody(old,v)
      }
     if(r.from_id===me){
       const to=recipient(v)||recipient(old||{})||(!r.anonymous&&peerId(routes.get(id)))
