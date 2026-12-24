@@ -551,7 +551,7 @@ function examine(){
   }
 }
 function guide(){
-  body.append(updateSection())
+  body.append(updateSection(),section('器灵同游',note('收起面板，点击左侧「器灵同游」，只填自己的 play_token。可展开获取指引。接入时只核对身份，发送消息和确认动作会真实影响游戏。点「断开」结束同游。')))
   if(S.guest){
     body.append(section('公开山河',note('这里仅展示天道公示的山河、风物和纪事。同区人数来自公开快照，画中的人影为写意演绎。'),
       row('山河星图','M'),row('江湖剧场','R'),row('风物','N'),row('天时 / 落花','T / Y'),row('音景','V'),row('纯净赏景','H')),

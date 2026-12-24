@@ -203,6 +203,7 @@ def main():
             browse(url,quiet)
             while worker.is_alive():
                 time.sleep(2)
+                srv.soul.expire()
                 if not quiet and time.monotonic()-srv.last_use>300 and not srv.stream.clients:
                     break
                 if path and not creds.get()[1]:

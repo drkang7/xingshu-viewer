@@ -37,3 +37,33 @@ assert calls[-1]==t
 def fail():raise TimeoutError
 assert not ReleaseCheck(fail).read()['ok']
 print("PASS release checks, trusted origin, stable assets, TTL and offline fallback")
+
+from releases import FALLBACKS
+
+seen = []
+class Mirror(io.BytesIO):
+    status = 200
+    def geturl(self):
+        return self.url
+    def open(self, req, timeout):
+        seen.append(req.full_url)
+        self.url = req.full_url
+        assert req.get_method()=="GET" and req.data is None
+        assert {h.lower() for h in req.headers}=={"user-agent","accept"}
+        if self.url != FALLBACKS[1][0]:
+            raise TimeoutError
+        return self
+
+raw = json.dumps(dict(message="xingshu-viewer-v1|1.8.0|"+"e"*64+"|"+"d"*64,
+                      signature="A"*86+"==")).encode()
+mirrors = ReleaseCheck(lambda:Mirror(raw))
+candidate = mirrors.read()
+assert candidate["source"] == FALLBACKS[1][1] and "available" not in candidate
+assert seen==[LATEST, FALLBACKS[0][0], FALLBACKS[1][0]]
+seen.clear()
+assert not mirrors.read(direct=True)["ok"] and seen==[LATEST, FALLBACKS[0][0]]
+assert not ReleaseCheck(lambda:Mirror(raw.replace(b"1.8.0",b"redirect"))).read()["ok"]
+assert not ReleaseCheck(lambda:Mirror(b"?"*1200)).read()["ok"]
+ok = parse_release(dict(good, assets=[dict(x,digest="sha256:"+"a"*64) for x in good["assets"]]))
+assert ok["sha256"] == ["a"*64]*2
+print("PASS blocked GitHub, fixed mirror destinations, no implicit trust, direct-only and bad manifest")

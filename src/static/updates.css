@@ -14,3 +14,9 @@
 .versionPanel a,.versionPanel button{color:#acf0d9;padding:3px 8px;text-decoration:none;border:1px solid #a8ead852;border-radius:8px;font-size:13px}
 .versionPanel a:hover,.versionPanel button:hover,.versionBell:hover{background:#295d54}
 @media(max-width:820px){.versionBell{position:absolute;top:47px;right:0;font-size:13px;padding:5px 10px}}
+.vn-mirror{padding:9px 0;font-size:13px}
+.vn-mirror .vn-links{margin:6px 0}
+.vn-mirror summary{cursor:pointer;color:#ffde9e}
+.vn-mirror input{display:block;max-width:100%;margin-top:12px;color:#cbe4d8;font-size:12px}
+.vn-mirror input::file-selector-button{color:#112925;background:#a2dacb;border:none;border-radius:6px;padding:6px}
+.versionDialog{max-height:90dvh;overflow-y:auto}

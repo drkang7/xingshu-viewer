@@ -141,6 +141,11 @@ function nodes(){
     node.setAttribute('aria-label',note)
     node.append(h('span','riskSeal',risk.tag))
     if(lit)node.append(h('span','trailSeal','✓'))
+    if(S.spiritZone?.epoch===S.epoch&&S.spiritZone?.zone===z.id){
+      node.classList.add('sp-located')
+      node.title+=' · 器灵本人 '+new Date(S.spiritZone.at*1000).toLocaleTimeString('zh-CN',{hour12:false})
+      node.append(h('span','sp-locator','我'))
+    }
     node.setAttribute('aria-pressed',String(z.id===selected))
     if(secret)node.append(h('b','omen','秘境'))
     if(layers.sect){
@@ -274,6 +279,11 @@ function controlsForView(){
   zoomValue=btn('','复位星图',()=>{zoom=1;nodes();center()},'100%')
   const motion=h('div','chartScale',btn('','缩小星图',()=>magnify(.8),icon('minus',16)),zoomValue,
     btn('','放大星图',()=>magnify(1.25),icon('plus',16)),btn('',S.guest?'返回观景地':'定位本尊',()=>{zoom=1;choose(S.zone||active())},icon('focus',16),S.guest?'观景地':'本尊'))
+  const centerSelf=btn('sp-recenter','定位我的器灵，不改变观景足迹',()=>{
+    if(S.spiritZone?.epoch===S.epoch&&present(S.spiritZone.zone))choose(S.spiritZone.zone)
+  },'我')
+  const updateSelf=()=>{centerSelf.hidden=!S.spiritZone||S.spiritZone.epoch!==S.epoch}
+  updateSelf();on('spiritPosition',updateSelf);on('world',updateSelf);motion.append(centerSelf)
   scroll.addEventListener('wheel',e=>{
     if(e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return
     const r=scroll.getBoundingClientRect()
@@ -334,3 +344,5 @@ on('gazette',openMap)
 on('world',()=>{if(!root.hidden)choose(present(selected)?selected:active(),false,true)})
 on('me',()=>{if(!root.hidden)choose(selected,false,true)})
 window.addEventListener('resize',()=>{if(!root.hidden){nodes();center()}})
+
+on('spiritPosition',()=>{if(!root.hidden)nodes()})

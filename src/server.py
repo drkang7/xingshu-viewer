@@ -658,6 +658,12 @@ class Handler(BaseHTTPRequestHandler):
     def json_reply(self, code, obj):
         self.respond(code, "application/json; charset=utf-8", self.server.relay.creds.encode(obj))
 
+    def do_POST(self):
+        self.close_connection = True
+        if self.path not in {"/soul/connect", "/soul/disconnect", "/soul/send", "/soul/prepare", "/soul/apply"}:
+            return self.send_error(405)
+        return self.server.soul.dispatch(self, True)
+
     def do_GET(self):
         try:
             self.route()
@@ -674,6 +680,8 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Transfer-Encoding") or self.headers.get_all("Content-Length", ["0"]) != ["0"]):
             return self.json_reply(403, failure("LOCAL_ONLY"))
         path, _, query = self.path.partition("?")
+        if path.startswith("/soul/"):
+            return self.server.soul.dispatch(self, False)
         if path == "/":
             path = "/static/index.html"
         if path.startswith("/static/"):
@@ -690,9 +698,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json_reply(403, failure("REDACTED"))
             return self.respond(200, TYPES[f.suffix], content, f.suffix in (".webp", ".woff2"))
         if path == "/api/viewer-release":
-            if query not in ("", "manual=1"):
+            if query not in ("", "manual=1", "direct=1", "manual=1&direct=1"):
                 return self.json_reply(400, failure("ARGUMENT"))
-            return self.json_reply(200, self.server.releases.read(manual=bool(query)))
+            return self.json_reply(200, self.server.releases.read(manual="manual=1" in query, direct="direct=1" in query))
         if path not in ("/api/affinity", "/api/world", "/api/me", "/api/health", "/api/inspect",
                         "/api/messages", "/api/stream", "/api/contracts"):
             return self.json_reply(404, failure("NOT_FOUND"))
@@ -707,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
         if guest and path not in ("/api/world", "/api/health"):
             return self.json_reply(403, failure("PUBLIC_ONLY"))
         if path == "/api/health":
-            return self.json_reply(200, {"ok": True, "readonly": True, "app": BUILD, "guest": guest, "instance": getattr(self.server, "instance", ""), "port": self.server.server_port,
+            return self.json_reply(200, {"ok": True, "readonly": True, "spirit_control": "opt_in", "app": BUILD, "guest": guest, "instance": getattr(self.server, "instance", ""), "port": self.server.server_port,
                                          "upstream_sse": self.server.stream.connected,
                                          "has_profile": bool(self.server.relay.creds.get()[1])})
         if path == "/api/stream":
@@ -780,6 +788,8 @@ def create_server(preferred=8766, credentials=None):
         actor, _ = httpd.relay.creds.get()
         if actor and not getattr(httpd, "public", False):
             httpd.relay.bonds = Archive(actor)
+        from soul import Portal
+        httpd.soul = Portal(actor)
         httpd.stream = Stream(httpd.relay)
         httpd.stream.worker.start()
         return httpd

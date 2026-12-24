@@ -8,6 +8,7 @@ import './worldmap.js'
 import './shelf.js'
 import './chat.js'
 import './gallery.js'
+import './spirit.js'
 
 const periods=[
   ['auto','随天时','clock','北京时间'],['dawn','晨曦','dawn','05—08'],['day','晴昼','sun','08—17'],
@@ -187,7 +188,7 @@ function navigation(){
   soundIcon();time();petalIcon()
 }
 function keys(e){
-  if(document.querySelector('.wardrobe[open]')||S.gallery||e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return
+  if(document.querySelector('.wardrobe[open],.sp-login[open]')||S.gallery||e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return
   if(e.key==='Escape'){
     if(S.clean){clean();return}
     if(popup){closePop();return}
