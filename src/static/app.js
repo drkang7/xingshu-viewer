@@ -5,6 +5,7 @@ import {startScene,scenery,travel,home,perspective,toggleNames} from './scene.js
 import {toggleSound,sound,level} from './audio.js'
 import './appearance.js'
 import './worldmap.js'
+import './bestiary.js'
 import './shelf.js'
 import './chat.js'
 import './gallery.js'
@@ -88,7 +89,7 @@ function overview(){
   txt('rank',me.realm||'公开视角')
   txt('rate',me.rate_h!=null?((+me.rate_h>=0?'+':'')+me.rate_h+'/时'):'')
   $('stats').replaceChildren(...[['sword','战力',me.power],['flame','精力',me.stamina],['crystal','灵石',me.stones]].map(([i,l,v])=>{
-    const item=h('span','',icon(i,15),v??'—');item.title=l;return item
+    const item=h('span','',icon(i,15),v??'—');item.title=i==='flame'&&me.max_stamina>0?l+'上限 '+me.max_stamina:l;return item
   }))
   const label=[
     [me.bn?'瓶颈':me.cult?'闭关吐纳':'','vitals'],
@@ -163,17 +164,18 @@ function center(){
 }
 const entries=[
   ['map','山河图','M'],['bag','行囊','B'],['skills','周天','J'],['orgs','宗门','O'],
-  ['market','集市','K'],['book','格物志','G'],['events','剧场','R'],['roster','人物录','U']
+  ['market','集市','K'],['book','格物志','G'],['events','剧场','R'],['roster','人物录','U'],['bestiary','妖兽谱','Q']
 ]
 function go(key){
   if(S.clean)clean()
-  if(key==='map')emit('toggleMap')
+  if(key==='bestiary')emit('bestiary')
+  else if(key==='map')emit('toggleMap')
   else if(S.panel===key)emit('closeAll')
   else emit('panel',{key})
 }
 function navigation(){
   $('nav').replaceChildren(...entries.map(([key,name,k],i)=>{
-    const node=btn('navItem',name+' · '+k,()=>go(key),h('span','medallion',pic('tools'+i)),h('b','',name))
+    const node=btn('navItem',name+' · '+k,()=>go(key),h('span','medallion',pic(key==='bestiary'?'beasts6':'tools'+i)),h('b','',name))
     node.dataset.panel=key;return node
   }))
   for(const [id,action,ic] of [
@@ -240,7 +242,7 @@ async function boot(){
     S.guest=(await r.json()).guest===true
     if(S.guest){
       document.body.classList.add('visitor')
-      for(const n of $('nav').children)if(!['map','events'].includes(n.dataset.panel))n.hidden=true
+      for(const n of $('nav').children)if(!['map','events','bestiary'].includes(n.dataset.panel))n.hidden=true
     }
     start()
   }catch{

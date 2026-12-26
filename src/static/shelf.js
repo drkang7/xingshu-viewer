@@ -79,7 +79,7 @@ function intro(){
   body.append(h('div','heroFace',pic('portrait'),h('div','',h('h3','',me.name),h('p','',me.realm,'　',me.root),small(me.id))),
     btn('portraitLink','观景装扮',()=>emit('wardrobe'),pic('tools5'),h('div','',h('b','','观景装扮'),small('选择自己的形象与关注道友')),icon('forward',17)),
     btn('portraitLink','人物绘卷',()=>emit('gallery',hasPeer()?'pair':'cat'),pic(look()),h('div','',h('b','','人物绘卷'),small(hasPeer()?me.name+'　·　'+identity(COMPANION):me.name)),icon('expand',17)),
-    h('div','metrics',badge('战力',me.power),badge('肉身',me.physique??fx.physique),badge('神识',me.soul_power??fx.soul_power),badge('精力',me.stamina),badge('煞气',me.sha),badge('寿元',me.life)))
+    h('div','metrics',badge('战力',me.power),badge('肉身',me.physique??fx.physique),badge('神识',me.soul_power??fx.soul_power),badge('精力',me.stamina!=null&&me.max_stamina>0?me.stamina+'/'+me.max_stamina:me.stamina),badge('煞气',me.sha),badge('寿元',me.life)))
   prepCard(body)
   recovery(body)
   body.append(section('吐纳与道体',
@@ -562,7 +562,7 @@ function guide(){
     row('山河图 / 眼界','M'),row('第一人称','F'),row('回到本尊','空格'),row('纯净赏景 / 恢复','H · 点按画面恢复'),
     row('人物绘卷','P · 左右键切换'),row('近看神情 / 退回全身','Z · 滚轮或双指'),note('按 D 选择观景形象和关注道友。可选丹枫、松岚等七种装扮，轻触人物与其互动。按 H 收起题字，按 0 回到全身。绘卷里的互动只在本页发生。'),row('镜头移动 / 缩放','方向键 · ＋ / －'),row('名签 / 在场风物','L / N'),row('天时 / 音景','T / V'),row('花瓣与落叶开关','Y'),note('按 T 可选关闭、疏落或轻盈。花瓣随当地花木和风势飘落，雨雪另行呈现。')),
     section('阅玉简',row('灵枢 / 传音','I / C'),row('人物录','U · 在场、传音、同门与个人手记'),note('好感由已见的双向传音、同区与宗门对谈、赠礼、成交、守护和血仇估算。点开名字查看依据。手记留在本页，刷新、关闭或换世界前请导出。下次可为同一角色读入，已有手记优先保留。'),row('行囊 / 周天','B / J'),row('宗门 / 集市','O / K'),note('在灵枢看八艺和教习，在集市看契约、各地柜台余量与收购价。山河图可筛选四方，选中地名即可远眺。'),
-      row('格物志 / 剧场','G / R'),row('收起面板','Esc'),note('私信按道友分组，左侧为来信，右侧为本人发信。多选后可跨频道选取消息。预览后再复制或保存到本机。')),
+      row('妖兽图鉴','Q · 检索、星标和交换兽谱'),row('格物志 / 剧场','G / R'),row('收起面板','Esc'),note('私信按道友分组，左侧为来信，右侧为本人发信。多选后可跨频道选取消息。预览后再复制或保存到本机。')),
     section('画中所见',note('景色、人物造型和站位是美术演绎。同区修士按可见名册布景。远眺时按公示人数绘出身影，衣着是写意演绎。境界、物性、余量及装备只取实际读数。未公开的身份与外观不作判定。'),
       note('修为前的 ≈ 表示按最近一次吐纳速率推演，最多延续 50 秒。世界公示与本尊所见的刷新时间可能不同。'),
       note('传音、碑文和宗规均为玩家原文。回放只重现特效，绝不执行其中的操作。私信正文按世界和角色存在当前浏览器，可检索、回看，清除站点数据会一并移除。')),

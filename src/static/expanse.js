@@ -1,4 +1,4 @@
-import {S,h,btn,select,where,row,section,stamp,plain,ugc,local,pools,parseTime} from './core.js'
+import {S,h,btn,select,where,row,section,stamp,plain,ugc,active,local,pools,parseTime} from './core.js'
 import {contracts} from './data.js'
 
 const opts=list=>list.sort((a,b)=>a[1].localeCompare(b[1],'zh-CN'))
@@ -78,11 +78,17 @@ export function rowTimer(p){
 }
 export function addPoolInfo(block,item){
   if(!tracked(item))return
+  if(item.typeKey==='beast'||item.type==='beast'||item.pool_type==='beast'){
+    const species=item.name,zoneId=item.zone_id||active()
+    if(species&&zoneId)block.append(btn('chip','在图鉴查看'+species,()=>window.dispatchEvent(
+      new CustomEvent('beast-guide',{detail:{species,zoneId}})),'查看妖兽图鉴'))
+  }
   const trip=item.one_trip||{}
   if(Number.isFinite(item.restockAt))block.append(row('下次再生',timer(item.restockAt)))
   if(item.work_sec!=null)block.append(row('采集用时',item.work_sec+' 秒 / 份'))
   if(item.stone_yield!=null)block.append(row('灵石产出',item.stone_yield+' / 份'))
-  if(trip.work_cost!=null)block.append(row('采一份',trip.work_cost+' 精力'))
+  const cost=trip.work_cost??item.stamina_cost
+  if(Number.isFinite(cost))block.append(row('采一份',cost+' 精力'))
   if(trip.return_cost!=null)block.append(row('带货回程'+(trip.shelter?' · '+trip.shelter:''),'约 '+trip.return_cost+' 精力'))
   if(item.disturbs)block.append(row('可能惊动',item.disturbs))
   for(const tip of [trip.warning,item.threat])if(tip)block.append(h('p','poolWarning',tip))
@@ -90,6 +96,13 @@ export function addPoolInfo(block,item){
 export function recovery(body){
   const rate=S.me.stamina_h??S.d.stamina_h??S.self.stamina_h??S.fx.stamina_h
   if(rate!=null)body.append(row('回精速度',rate+' / 时'))
+  const fight=S.d.combat??S.d.beast_ambush?.combat
+  if(Number.isInteger(fight?.round)){
+    body.append(section('交锋快照',row('回合',fight.round),row('行动',fight.action?'已表态':'待表态'),
+      Number.isFinite(fight.effort_paid)?row('本场基础已付',fight.effort_paid+' 精力'):null,
+      Number.isFinite(fight.art_paid)?row('功法与专注已付',fight.art_paid+' 精力'):null,
+      row('快照时间',new Date(S.readAt).toLocaleTimeString('zh-CN',{hour12:false}))))
+  }
   const recent=S.d.last_harvest
   if(recent?.pool_id&&recent.ended_at&&(!recent.world_epoch||recent.world_epoch===S.epoch)){
     const date=new Date(parseTime(recent.ended_at))

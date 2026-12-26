@@ -4,6 +4,14 @@
 
 **[下载 Windows x64 最新版](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-windows-x64.zip)**　·　[Python 源码包](https://github.com/drkang7/xingshu-viewer/releases/latest/download/xingshu-viewer-python.zip)　·　[发行说明和校验值](https://github.com/drkang7/xingshu-viewer/releases/latest)
 
+## 1.8.0 · 妖兽图鉴
+
+点「妖兽谱」或按 **Q**，按名字、地域、环级、五行和历史威胁找妖兽。左右键翻页，点地域可定位或远眺。星图和当地兽池也能直接打开对应图鉴。灵枢会显示游戏返回的个人精力上限。
+
+初版收录 18 域实测的 77 种妖兽，共 103 组地域记录。插画为美术演绎。图鉴会随亲眼见到的新兽池增补，无法保证覆盖全服。旧威胁取决于当时的观察者，库存和威胁请看个人视角里的同区快照。地图远眺不计入亲见。
+
+亲见、星标与群友线索按世界和角色留在本机浏览器。点「交换兽谱」可手动导出兽名和地域编号，自己把 JSON 发给同伴。地域组合可能透露行踪，请在分享前自行检查。接收方在同一菜单点「读入群友兽谱」。导入的线索单独标注，不计入亲见，也不会随本机记录再次导出。没有共享服务器或自动上传。清除浏览器站点数据会清除本机图鉴记录。
+
 ## 1.7.0 · 器灵同游与镜像更新
 
 ### 用自己的身份同游

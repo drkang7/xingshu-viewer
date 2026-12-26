@@ -73,7 +73,7 @@ function mirrorBox(){
   return box
 }
 function fill(box){
-  const current=result?.current||'1.7.0'
+  const current=result?.current||'1.8.0'
   const status=loading?'正在检查…':!result?(auto?'启动后自动检查':'自动检查已关闭'):!result.ok?'暂时连不上 GitHub，观景不受影响':
     result.available?'发现新版 v'+result.latest:'当前已是最新正式版'
   const title=h('div','vn-title',h('b','','观景台 · v'+current),btn('','检查更新',()=>check(true),'检查更新'))

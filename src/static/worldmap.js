@@ -228,8 +228,10 @@ function choose(id,panTo=true,refresh=false){
     detail.append(h('h3','','从当前地域出发 · '+(route.length-1)+' 段'),h('p','routeList',route.map(v=>where(v)+' '+danger(zone(v)).tag).join(' → ')),
       h('small','subtle','途经最高第 '+Math.max(...route.map(k=>zone(k)?.ring||0))+' 环。仅按官道段数选路，未核算灵压或兽群威胁。'))
   }
-  const actions=h('div','atlasActions',btn('chip solid',id===S.zone?'回到本尊':'远眺此境',()=>travel(id),
-    icon('eye',18),id===S.zone?'回到本尊':'远眺此境'))
+  const actions=h('div','atlasActions titleRow',
+    btn('chip solid',id===S.zone?'回到本尊':'远眺此境',()=>travel(id)),
+    btn('chip',z.name+'的妖兽图鉴',()=>window.dispatchEvent(
+      new CustomEvent('beast-guide',{detail:{zoneId:id}})),'查妖兽'))
   const k=S.phase==='night'&&nights.includes(id)?id+'_night':id
   const scrollY=info.scrollTop
   info.replaceChildren(pic(k,'picture'),detail,actions)

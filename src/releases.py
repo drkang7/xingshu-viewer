@@ -5,7 +5,7 @@ import threading
 import time
 from urllib.request import Request
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 LATEST = "https://api.github.com/repos/drkang7/xingshu-viewer/releases/latest"
 FILES = ("xingshu-viewer-windows-x64.zip", "xingshu-viewer-python.zip")
 
