@@ -42,6 +42,22 @@ const joints=[
  [10,48,33,50,95,'wing'],[16,15,33,34,83,'paw'],[17,42,35,45,86,'coil'],[41,42,51,46,88,'claw'],
  [17,31,34,42,91,'wave'],[12,42,27,47,79,'paw'],[12,35,32,46,82,'paw'],[20,36,37,45,76,'paw']
 ]
+// Strike registration, in the same 0–100 cells as joints. The optional
+// third entry names the cutout carrying that point (default: head). Mark
+// the leading horn, beak, fang, weapon or actual claw, never an empty
+// point extrapolated from the eye or the bottom of the illustration.
+const strikes=[
+  [1.9,42,'claw'],[9.9,48.1],[8,47.1],[2.2,57,'claw'],[2.9,48.1,'claw'],[9.9,34.1],[2.9,29,'body'],[4.1,38.9],
+  [2.2,45.9],[1.9,54.1],[1.9,43.9],[2.2,51.9],[4.1,43.9,'body'],[1.6,37.9],[1,30.9],[1.3,29.9],
+  [5.1,51.9,'body'],[4.1,45.9],[8,43],[6.1,63.1,'body'],[10.2,65.9,'paw'],[15.3,56.1],[2.9,48.1],[14,27.1],
+  [9.6,42.4],[12.4,44.3],[3.5,62.1],[1.9,27.1],[8.6,36.6],[5.1,47.1],[1,43],[7.6,56.1],
+  [2.9,54.1],[7.3,65,'paw'],[12.4,51],[11.5,34.4],[13.1,27.1],[4.8,22.3],[1.3,44.9,'claw'],[8.9,56.1],
+  [6.4,58.9],[1.6,33.1],[5.1,36],[1.3,45.9],[10.2,29.6],[1,36],[0.6,40.1],[5.4,59.9],
+  [13.4,57.6],[1.9,71.7,'paw'],[2.9,73.9,'paw'],[7,44.9],[2.2,52.5,'claw'],[6.1,30.6],[4.8,51.9,'claw'],[3.5,54.1,'claw'],
+  [8.3,43.3],[0.3,47.8],[1.3,42.7],[6.4,22.3],[1.9,72,'paw'],[4.1,51.9],[1.9,54.1],[1,51.9],
+  [3.2,66.2,'body'],[4.1,50],[3.5,40.1],[4.5,72.3,'paw'],[2.2,56.1,'paw'],[6.1,51.9],[2.9,36.9],[3.2,67.5,'paw'],
+  [4.1,51.9],[5.1,69.1,'paw'],[5.4,41.1],[3.2,54.5,'claw'],[3.5,35,'body'],[2.9,62.1,'body'],[3.2,36],[11.5,35]
+]
 const sheets=new Map(),canvas=()=>document.createElement('canvas')
 const layers=new Map(),N=314
 const frame=(n,lo,hi)=>{
@@ -90,10 +106,9 @@ function cut(image,n){
     const top=kind==='coil'||kind==='jaw'||kind==='swim'?y-17:-2
     detach('head',x,y,[-2,top,x+1,top,x+3,y-4,x-2,y+7,x-20,y+13,-2,y+11])
   }
-  // The leading claw has its own pivot. The white tiger's long extended
-  // forelimb reaches well past its nose.
-  const reach=n===67?[5.2,70.4]:kind==='paw'||kind==='fist'?[Math.max(6,ex-5),ground-11]:null
-  return {base,limbs,ex,ey,nx,ny,ground,kind,flying,reach}
+  const reach=strikes[n]
+  const striking=limbs.find(p=>p.type===(reach[2]||'head'))
+  return {base,limbs,ex,ey,nx,ny,ground,kind,flying,reach,striking}
 }
 export function wildIndex(name){
   if(typeof name!=='string')return -1
@@ -128,28 +143,35 @@ export function wildSprite(name){
   if(layers.size>20)layers.delete(layers.keys().next().value)
   return parts
 }
-function jointsAt(time,lunge,recoil,coil,breath){
+function jointsAt(m,time,lunge,recoil,coil,breath){
   const pulse=Math.sin(time*2.92)*breath
-  return {turn:.013*pulse+.129*lunge-.146*recoil-.115*coil,
-    paw:.023*pulse+.075*lunge-.051*recoil-.082*coil,
-    head:.024*pulse-.065*lunge+.077*recoil+.038*coil}
+  const flutter=m.flying?Math.sin(time*5.66)*breath:0
+  // A low forepaw rises from below. High horns and beaks dip into
+  // contact. The opposite pitch winds each attack up before launch.
+  const reach=m.ground-m.reach[1]
+  const pitch=reach<31?.162:reach>53?-.082:.027
+  return {turn:.013*pulse+pitch*lunge-.083*recoil-pitch*.52*coil,
+    paw:.023*pulse+.111*lunge-.051*recoil-.076*coil,
+    head:.024*pulse-.056*lunge+.063*recoil+.038*coil,
+    flutter,lift:m.flying?.055+.029*flutter:0}
 }
 export function leadingPaw(m,h,sign,time,lunge,coil,breath){
   if(!m?.reach)return null
-  const {turn,paw}=jointsAt(time,lunge,0,coil,breath)
-  const joint=m.limbs.find(k=>k.type==='paw')
-  if(!joint)return null
-  const x=m.reach[0]-joint.x,y=m.reach[1]-joint.y
-  const xx=x*Math.cos(paw)-y*Math.sin(paw)+joint.x-50
-  const yy=x*Math.sin(paw)+y*Math.cos(paw)+joint.y-m.ground
-  return {x:-sign*h*.01*(xx*Math.cos(turn)-yy*Math.sin(turn)),y:h*.01*(xx*Math.sin(turn)+yy*Math.cos(turn))}
+  // Use exactly the attachment rotation, body pivot and hover offset
+  // used by drawWild below. The result is relative to the stage anchor.
+  const {turn,paw,head,lift}=jointsAt(m,time,lunge,0,coil,breath)
+  const joint=m.striking
+  const angle=joint?.type==='head'?head:joint?paw:0
+  const cx=joint?.x??0,cy=joint?.y??0
+  const x=m.reach[0]-cx,y=m.reach[1]-cy
+  const xx=x*Math.cos(angle)-y*Math.sin(angle)+cx-50
+  const yy=x*Math.sin(angle)+y*Math.cos(angle)+cy-m.ground
+  return {x:-sign*h*.01*(xx*Math.cos(turn)-yy*Math.sin(turn)),y:h*(.01*(xx*Math.sin(turn)+yy*Math.cos(turn))-lift)}
 }
 export function drawWild(ctx,m,x,y,size,dir,time,{lunge=0,recoil=0,coil=0,impact=0,breath=1,defeat=0}={}){
-  const {base,limbs,ex,ey,ground,flying}=m
-  const flutter=flying?Math.sin(time*5.66)*breath:0
-  const lift=flying?size*(.055+.029*flutter):0
-  const {turn:r,paw,head}=jointsAt(time,lunge,recoil,coil,breath)
-  ctx.save();ctx.translate(x,y-lift);ctx.scale(-dir*size/100,size/100)
+  const {base,limbs,ex,ey,ground}=m
+  const {turn:r,paw,head,flutter,lift}=jointsAt(m,time,lunge,recoil,coil,breath)
+  ctx.save();ctx.translate(x,y-size*lift);ctx.scale(-dir*size/100,size/100)
   ctx.rotate(r+defeat*.59);ctx.translate(-50,-ground)
   ctx.globalAlpha*=1-defeat*.87
   ctx.drawImage(base,0,0,100,100)

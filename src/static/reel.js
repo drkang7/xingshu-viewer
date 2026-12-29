@@ -154,7 +154,7 @@ function record(r){
   throw Error('media')
 }
 async function reprise(event){
-  const r={gen:++generation,job:new AbortController(),event}
+  const r={gen:++generation,job:new AbortController(),event,first:!!S.first}
   const signal=r.job.signal
   run=r
   halt.hidden=false;halt.classList.remove('reel-ready','reel-preparing')
@@ -174,7 +174,7 @@ async function reprise(event){
   try{
     const {encodeTimeline}=await import('./reelCodec.js')
     signal.throwIfAborted()
-    movie=await scene.takeMovie(event,{width,height})
+    movie=await scene.takeMovie(event,{width,height,first:r.first})
     signal.throwIfAborted()
     if(!movie?.durationMs)throw Error('Missing scene')
     halt.lastChild.textContent='编排声轨 · 取消'
@@ -182,6 +182,8 @@ async function reprise(event){
       event,cues:movie.cues,durationMs:movie.durationMs,soundSetting:movie.soundSetting}):null
     signal.throwIfAborted()
     const blob=await encodeTimeline({canvas,take:movie,mix,signal,progress:n=>{
+      // A submitted frame can finish after cancellation and a new export.
+      if(run!==r||signal.aborted)return
       const pct=Math.round(n*100)
       halt.style.setProperty('--progress',pct+'%')
       halt.lastChild.textContent='制作留影 '+pct+'% · 取消'
@@ -189,7 +191,7 @@ async function reprise(event){
     signal.throwIfAborted()
     if(run!==r)return
     reset()
-    show(blob,(mix?'游戏音景':'静音')+' · '+width+'×'+height+' · 30 帧/秒')
+    show(blob,(movie.first?'第一视角 · ':r.first?'全景 · ':'')+(mix?'游戏音景':'静音')+' · '+width+'×'+height+' · 30 帧/秒')
   }catch{
     if(signal.aborted||run!==r)return
     reset()
@@ -250,13 +252,17 @@ function begin({photo=false,event,liveOnly=false}={}){
   })
   if(S.panel&&!photo)emit('closeAll')
 }
+// Only the live capture fallback follows stage boundaries. A separate
+// frame-by-frame export can outlast any number of unrelated replays.
 on('stageStart',e=>{
-  if(run?.event&&e.replay){clearTimeout(run.tail);run.startSeen=true}
+  if(!e.replay||!run?.event||run.job||!run.ready)return
+  clearTimeout(run.tail);run.startSeen=true
 })
 on('stageEnd',e=>{
-  if(run?.event&&run.startSeen&&e.replay){
-    clearTimeout(run.tail);run.tail=setTimeout(()=>stop(),470)
-  }
+  const r=run
+  if(!e.replay||!r?.startSeen)return
+  clearTimeout(r.tail)
+  r.tail=setTimeout(()=>{if(run===r)stop()},470)
 })
 on('reel',begin)
 on('reset',discard)
@@ -268,5 +274,5 @@ export function photoTools(){
   return box
 }
 export function reelButton(event){
-  return btn('reel-action','将这段回演录为本机短片',()=>begin({event}),icon('play',14),h('span','','留影'))
+  return btn('reel-action','将回演录为本机短片，跟随实景视角。无本人动作时使用全景。',()=>begin({event}),icon('play',14),h('span','','留影'))
 }

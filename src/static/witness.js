@@ -1,20 +1,19 @@
-import {unsuccessful as isFailure,workFacts} from './settlement.js'
+import {unsuccessful as isFailure,inProgress,workFacts,harvestStacks} from './settlement.js'
 // A receipt, a public event and an observed change are different evidence.
 // No elapsed-time guesses about success, rewards, health or another actor's intent.
 import {S,h,btn,on,emit,identity,limit,where,plain,parseTime,stamp,toast,icon} from './core.js'
 import {stockChanges,newHarvest} from './traces.js'
 import {pilot} from './pilot.js'
 import {events} from './data.js'
-import {eventRound} from './eventLedger.js'
+import {eventRound,receiptRound,inExchange} from './eventLedger.js'
 const labels={move:'赶路',look:'察看',train:'修行',fight:'斗法',take:'采集',make:'造物',trade:'面交',contract:'契约',build:'营建',use:'用物',give:'赠礼',say:'传音',join:'宗门',study:'研习',temper:'淬体',equip:'穿戴',unequip:'卸下',impart:'传法',test_root:'测灵根',forget:'散功',create_manual:'创法',meditate:'打坐',stop:'收功',breakthrough:'冲关',reincarnate:'转世',brew:'炼丹',alchemy:'炼丹',forge:'炼器',forging:'炼器',refine:'精炼',breed:'育种',talisman:'制符',inscribe:'落纹',copy:'抄录',soul:'寄魂',heal:'疗伤',array:'布阵',refuel:'续阵',eat:'服用',trap:'机关',guard:'护卫',defend:'守御',hunt:'猎妖',tame:'驯服',spar:'切磋',rob:'劫掠',kill:'死斗',seize:'夺舍',siphon:'噬血',sacrifice:'献祭',npc_sell:'出售',npc_buy:'买入',accept:'接取',settle:'结算',auction:'拍卖',bid:'出价',room:'同区发言',org:'宗门传音',board:'布告',dm:'私信',anonymous_dm:'无名私信',anonymous_board:'无名布告'}
 const localJournal=false
-const who=e=>!!S.me.id&&(e.actor_id===S.me.id||e.target_id===S.me.id)
+const who=e=>!!S.me.id&&(e.actor_id===S.me.id||e.target_id===S.me.id||inExchange(e,S.me.id))
 const title=k=>Object.hasOwn(labels,k)?labels[k]:''
 const safeTitle=v=>plain(v?.name||v?.display_name||v?.item_key||v?.key||'')
 const rows=v=>Array.isArray(v)?v:[]
 const at=e=>e.observed||parseTime(e.created_at||e.at)||0
 const method=(body,path)=>body.mode||body.action||body.channel||path
-const inProgress=d=>!!(d?.pending||d?.forming||d?.gathering||d?.under_construction)
 const stampCN=n=>new Date(n+28800000).toISOString().slice(0,19).replace('T',' ')
 let counter=0,latest=[],lastPoll=0
 export function sourceName(e){
@@ -25,7 +24,24 @@ export function journalTitle(e){return e.title||title(e.body?.mode)||title(e.bod
 function publish(ev,live=true){
   events([ev],live)
 }
+function harvestNews(d){
+  const [kind,title]=d.empty?['harvest_empty','采集扑空']:
+    d.interrupted||d.busted?['harvest_interrupted',d.busted?'采集失手':'采集中断']:
+    isFailure(d)?['harvest_failed','采集受阻']:['harvest_finished','采收完成']
+  const got=harvestStacks(d).map(({item,qty})=>{
+    const name=limit(safeTitle(item),22)
+    return name&&(name+(qty!=null?' ×'+qty:''))
+  }).filter(Boolean)
+  if(!d.empty&&Number.isFinite(d.stones_minted)&&d.stones_minted>0)got.push('灵石+'+d.stones_minted)
+  return {kind,title,summary:[title,...got].join(' · ')}
+}
 function describe(path,body,data,failed){
+  if(path==='take'&&!inProgress(data)&&!data.picked&&!data.vault_id&&
+    (data.stock_left!=null||data.stones_minted!=null||data.plain_item||data.interrupted||data.busted||data.empty||
+      data.action==='harvest'&&(data.item&&!data.work_sec||data.item?.gained_qty!=null||data.failed))){
+    const {title,summary}=harvestNews(failed?{...data,failed:true}:data)
+    return {title,summary}
+  }
   const mode=method(body,path),name=title(mode)||title(path)||'行令'
   const dest=body.dest
   const item=rows(S.d.bag).find(x=>x.id===body.item_id)
@@ -35,7 +51,7 @@ function describe(path,body,data,failed){
   const note=path==='say'?'':data.note||data.summary||data.reason||data.message
   const extra=workFacts(path,data).map(([k,v])=>k+' '+v)
   const facts=[name,noun&&limit(noun,25),failed?'未成':inProgress(data)?'已受理，待结算':data.won===true?'胜出':data.succeeded===true?'成功':'',
-    typeof note==='string'?limit(note,90):'',Number.isFinite(data.qty)?'×'+data.qty:'',...extra].filter(Boolean)
+    typeof note==='string'?limit(note,90):'',Number.isFinite(data.qty)&&!(path==='take'&&(failed||inProgress(data)))?'×'+data.qty:'',...extra].filter(Boolean)
   return {title:name,summary:facts.join(' · ')}
 }
 // Keep the scene at the instant of the receipt. A later trip should not move a saved performance.
@@ -56,14 +72,15 @@ function setting(data={},path='',body={},failed=false){
 on('receipt',({id,path,body={},data={},failed,demo})=>{
   if(id!==S.me.id||!S.playing||body.preview||!path||path.startsWith('account/')||path==='messages/read')return
   const t=Date.now(),mode=method(body,path)
-  failed=!!(failed||isFailure(data))
+  const rejected=!!failed
+  failed=rejected||isFailure(data)||path==='take'&&!!data.empty
   // Never copy message content, recipient lists or private notes into a public event view.
   const talk=path==='say'
   const event={id:'receipt-'+t+'-'+(++counter),at:stampCN(t),observed:t,actor_id:id,...setting(data,path,body,failed),
     kind:path+(mode&&mode!==path?'_'+mode:''),source:demo?'practice':'action',failed,pending:inProgress(data),
-    path,body:talk?{channel:body.channel}:body,result:talk?{}:data,...describe(path,body,data,failed)}
+    path,body:talk?{channel:body.channel}:body,rejected,result:talk?{}:data,...describe(path,body,data,failed)}
   if(!talk&&body.target_id&&!String(body.target_id).includes(','))event.target_id=body.target_id
-  if(!talk&&eventRound(data)&&S.d.combat?.id)event.combat_id=S.d.combat.id
+  if(!talk&&receiptRound(event)&&S.d.combat?.id)event.combat_id=S.d.combat.id
   if(talk&&data.message_id)event.ref={message_id:data.message_id}
   publish(event)
   emit('foley',failed?'error':'confirm')
@@ -71,7 +88,29 @@ on('receipt',({id,path,body={},data={},failed,demo})=>{
 function observe(kind,title,path,mode,summary,result={},live=true){
   const t=Date.now()
   publish({id:'change-'+t+'-'+(++counter),kind,actor_id:S.me.id,...setting(result),title,
-    summary,source:'observation',observed:t,at:stampCN(t),path,body:{mode},result,failed:isFailure(result)},live)
+    summary,source:'observation',observed:t,at:stampCN(t),path,body:{mode},result,failed:isFailure(result)||kind==='harvest_empty'},live)
+}
+function observeHarvest(prev,last){
+  if(!last||typeof last!=='object'||inProgress(last)||last.cancelled)return
+  // A failed job can have a real final receipt too. Leave the original
+  // outcome intact when recording it. A bare failure is not a new job.
+  const identified=last.receipt_event_id!=null||last.job_id!=null||last.ended_at!=null||last.pool_id
+  if(!identified&&!last.item&&!last.plain_item&&last.stones_minted==null&&last.qty==null&&!last.empty&&!last.interrupted&&!last.busted)return
+  if(!newHarvest(inProgress(prev)?undefined:prev,last.failed?{...last,failed:false}:last))return
+  // A world snapshot is not evidence that the *current* order picked this
+  // crop. Match earlier finished work by server identity, never by timing.
+  if(latest.some(e=>{
+    if(e.actor_id!==S.me.id||e.path!=='take'||e.pending||e.rejected||e.kind==='harvest_started')return false
+    const prior=e.result?.data||e.result
+    if(!prior||inProgress(prior)||!(prior.item||prior.plain_item||prior.stones_minted!=null||prior.stock_left!=null||
+      prior.interrupted||prior.empty||prior.busted||prior.failed))return false
+    for(const key of ['receipt_event_id','job_id','ended_at']){
+      if(prior[key]!=null&&last[key]!=null)return String(prior[key])===String(last[key])
+    }
+    return false
+  }))return
+  const {kind,title,summary}=harvestNews(last)
+  observe(kind,title,'take','harvest',summary,last,!document.hidden)
 }
 function detailChange(previous,before){
   const old=previous?.me_detail||{},now=S.self||{},d=S.d
@@ -84,6 +123,7 @@ function detailChange(previous,before){
       summary:delta.map(d=>d.label+' '+d.metric).join('，'),...setting()}
     events([row],false);emit('delta',row)
   }
+  observeHarvest(previous?.last_harvest,d.last_harvest)
   if(document.hidden)return
   const covered=(path,act)=>latest.some(e=>['practice','action'].includes(e.source)&&
     !e.failed&&!e.pending&&e.path===path&&Date.now()-at(e)<4200&&(!act||(e.body?.action||e.body?.mode)===act))
@@ -98,10 +138,11 @@ function detailChange(previous,before){
   }
   if(d.combat?.id&&d.combat.id!==previous?.combat?.id&&!covered('fight')&&!d.combat.last_round)
     observe('battle_started','交锋','fight',d.combat.source||'fight','身陷交锋 · 第 '+(d.combat.round||1)+' 轮',{combat:d.combat})
-  if(!previous?.gathering&&d.gathering&&!covered('take'))observe('harvest_started','采集中','take','gather','开始采集 '+safeTitle(d.gathering),{gathering:d.gathering})
-  if(newHarvest(previous?.last_harvest,d.last_harvest)){
-    const harvest=d.last_harvest
-    observe('harvest_finished','采收完成','take','harvest','采收完成 · '+(safeTitle(harvest.item)||safeTitle(harvest)||'收获已更新'),harvest)
+  if(!previous?.gathering&&d.gathering){
+    const job=d.gathering.job_id
+    const acknowledged=job!=null&&latest.some(e=>e.path==='take'&&!e.failed&&e.pending&&
+      (e.result?.gathering?.job_id??e.result?.job_id)===job)
+    if(!acknowledged)observe('harvest_started','采集中','take','gather','开始采集 '+safeTitle(d.gathering),{gathering:d.gathering})
   }
   if(!!before.cult!==!!S.me.cult&&!covered('train',S.me.cult?'meditate':'stop')){
     const label=S.me.cult?'开始打坐':'结束打坐'

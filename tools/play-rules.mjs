@@ -43,5 +43,35 @@ const header=[
   '// https://github.com/orziz/xian-web/tree/62b869c4058b3953bc033bf59cc155628f19b6e6',
   '/*',license,'*/',''
 ].join('\n')
-await writeFile(out,header+bundle.text)
+// Keep upstream's rules and receipt formatter. Only the desk's interpretation
+// of a resolved round is shared with the scene and book. Fail on shape drift
+// instead of silently shipping two different verdicts after an upstream sync.
+function adaptBattle(code){
+  const start=code.indexOf('function makeReceipt(r, d, round, cmd) {')
+  const record=code.indexOf('function recordBattle(r, data, cmd) {',start)
+  const end=code.indexOf('\nexport {',record)
+  assert(start>0&&record>start&&end>record,'Check upstream battle history signatures')
+  const receipt=code.slice(start,record)
+    .replace('round, cmd) {','round, cmd, result) {')
+    .replace('const self = list(round?.actions).find((a) => a.id === r.id);','const self = result.own;')
+    .replace('enemy?.id || d.target_id || mode === "hunt" && self?.targets?.[0] || cmd?.body.target_id',
+      'd.beast?.id || d.target_id || cmd?.body?.target_id || (Array.isArray(self?.targets) ? self.targets[0] : self?.targets) || enemy?.id || enemy?.actor_id')
+    .replace(/  const won = [^\n]+\n  const escaped = [^\n]+\n  const title = [^\n]+/, '  const { won, title } = result;')
+    .replace(/  const rewards = \[\];[\s\S]*?\n  for \(const lot of Array.isArray\(drops\) \? drops : \[\]\) \{/, [
+      '  const rewards = numericRewards(d, fmt);',
+      '  const drops = d.drops?.length ? d.drops : d.drop ?? d.loot_items ?? d.drops;',
+      '  if (Array.isArray(drops) && !drops.length) rewards.push({ label: "物品掉落", value: "0" });',
+      '  for (const lot of Array.isArray(drops) ? drops : [drops]) {'
+    ].join('\n'))
+    .replace('const id = r.look.combat?.id || round?.combat_id;', 'const id = round?.combat_id || r.look.combat?.id;')
+  for(const expected of ['round, cmd, result)', 'const self = result.own;', 'enemy?.actor_id','const { won, title } = result;', 'numericRewards(d, fmt)'])
+    assert(receipt.includes(expected),'Check upstream receipt adaptation: '+expected)
+  const local=[
+    '// Local presentation adapter. No protocol or submission changes.',
+    'import { createBattleRecorder, numericRewards } from "./playOutcome.js";',
+    'var recordBattle = createBattleRecorder({ captureBattle, rememberMembers, fieldLines, proper, put, lookup, reportNames, withoutSecrets, makeReceipt });'
+  ].join('\n')
+  return code.slice(0,start)+receipt+local+code.slice(end)
+}
+await writeFile(out,header+adaptBattle(bundle.text))
 console.log('Updated playRules.js · '+pkg.version+' · '+Object.keys(metafile.inputs).length+' pure inputs')

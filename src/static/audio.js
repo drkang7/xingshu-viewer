@@ -119,7 +119,9 @@ function stopPreviews(){
   stopAuditions()
   film?.pause()
 }
-on('reset',stopPreviews)
+on('reset',()=>{stopPreviews();stage?.cancelStage()})
+// Let the last strike ring through a normal boundary between rounds.
+on('stageEnd',event=>{if(event?.cancelled)stage?.cancelStage()})
 window.addEventListener('blur',stopPreviews)
 window.addEventListener('pagehide',stopPreviews)
 // Explicit recording tap. This is a copy of the game's limited stereo mix,
@@ -240,7 +242,7 @@ function pause(){
   clearTimeout(offTimer)
   const hidden=document.hidden
   master.gain.setTargetAtTime(0,ctx.currentTime,.022)
-  stage.pause(hidden?0:.12)
+  stage.pause(hidden?0:.026)
   score.pause(hidden)
   const suspend=()=>{if(!sound.enabled||document.hidden)ctx.suspend().catch(()=>{})}
   if(hidden)suspend()

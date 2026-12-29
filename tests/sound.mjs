@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {readFileSync,readdirSync} from 'node:fs'
 import {soundScene,cueFor} from '../src/static/soundScene.js'
+import {Soundscape,stageCut} from '../src/static/soundscape.js'
 import {samples,beds} from '../src/static/soundBank.js'
 import {regions} from '../src/static/regions.js'
 import {interiors} from '../src/static/interior.js'
@@ -33,6 +34,52 @@ for(const [key,[bank,...variants]] of Object.entries(samples)){
     ranges.set(bank,start+length)
     clips++
   }
+}
+{
+  // Every staged trim stays inside its own recorded take. Room messages
+  // and ordinary travel keep the original slice, even if marked staged.
+  for(const [cue,[,...takes]] of Object.entries(samples))for(const [i,take] of takes.entries()){
+    for(const family of ['move','letter'])assert.equal(stageCut(cue,i,take,{staged:true,family}),take)
+    assert.equal(stageCut(cue,i,take,{}),take)
+    const [start,duration]=stageCut(cue,i,take,{staged:true,family:'battle'})
+    assert.ok(start>=take[0]&&duration>0&&Math.abs(start+duration-take[0]-take[1])<1e-7,cue)
+  }
+}
+{
+  // Simulate a shared decode finishing after a cut. No audio device,
+  // timer, network request or scheduler precision is required.
+  const starts=[]
+  const node=()=>({connect(){},disconnect(){}})
+  const param=()=>({cancelAndHoldAtTime(){},setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){}})
+  const ctx={
+    currentTime:1,createConvolver:node,createGain:()=>({...node(),gain:param()}),
+    createBufferSource:()=>({...node(),playbackRate:{},stops:[],
+      start(at,offset){this.offset=offset;starts.push(this)},stop(at){this.stops.push(at)}})
+  }
+  const settings={music:0,ambience:0,ui:1,fx:1}
+  const stage=new Soundscape(ctx,null,settings,{})
+  let resolve
+  const decoding=new Promise(done=>{resolve=done})
+  stage.library.load=()=>decoding
+  stage.enable()
+  const action={cue:'sword',family:'battle',staged:true}
+  const pending=[stage.play(action),stage.play({cue:'paper',family:'letter'}),stage.play({cue:'mail'},'ui')]
+  stage.cancelStage()
+  pending.push(stage.play(action))
+  resolve({})
+  await Promise.all(pending)
+  assert.deepEqual(starts.map(s=>s.offset),[samples.paper[1][0],samples.mail[1][0],
+    stageCut('sword',0,samples.sword[1],action)[0]])
+  stage.cancelStage()
+  stage.cancelStage()
+  assert.deepEqual(starts.map(s=>s.stops.length),[1,1,2])
+  assert.ok(starts[2].stops[1]>1&&starts[2].stops[1]<1.05)
+  const muted=stage.play(action)
+  settings.fx=0;stage.level('fx')
+  settings.fx=1;stage.level('fx')
+  await muted
+  assert.equal(starts.length,3)
+  assert.equal(stage.voices.size,2)
 }
 const seen=new Set()
 for(const place of [...regions,...interiors]){

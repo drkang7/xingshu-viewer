@@ -1,4 +1,5 @@
-import {unsuccessful} from './settlement.js'
+import {unsuccessful,inProgress} from './settlement.js'
+import {deskRound,practiceReports,rejectedOrder} from './playOutcome.js'
 // The action desk is a view on the existing scene. This module is deliberately
 // free of DOM, storage, network and account credentials.
 import {
@@ -78,10 +79,10 @@ export function updateRole(role,raw,now=Date.now()){
   role.lastCombat=roundKey(c)
   rememberPlaces(role)
   captureBattle(role)
-  if(c?.last_round||l.last_round)recordBattle(role,l)
+  if(deskRound(l))recordBattle(role,l)
   if(raw.messages)rememberMessageSources(role,list(raw.messages).map(msg=>msg.outgoing||msg.from_id===role.id?
     {...msg,outgoing:true,channel:msg.channel||'dm',to_id:msg.to_id||msg.target_id}:msg))
-  if(role.demo&&Array.isArray(l.practiceHistory))role.reports=list(l.practiceHistory)
+  if(role.demo&&Array.isArray(l.practiceHistory))role.reports=practiceReports(role.reports,list(l.practiceHistory))
   return role
 }
 export const actionLabel=(path,v={})=>{
@@ -93,10 +94,11 @@ export function record(role,path,body,data){
   if(!data||body?.preview||!pathList.includes(path))return
   const cmd={path,body:body||{},title:actionLabel(path,body)}
   if(path==='build')rememberDeed(role,cmd.body,data)
-  const battle=['fight','move','use'].includes(path)||data.combat||data.round_report||data.beast_ambush
+  const round=deskRound(data,false,path,cmd.body)
+  const battle=['fight','move','use'].includes(path)||data.combat||round||data.beast_ambush
   const receipt=battle?recordBattle(role,data,cmd):undefined
-  const failed=unsuccessful(data)
-  const pending=!failed&&!!(data.pending||data.under_construction||data.gathering||data.forming)
+  const failed=rejectedOrder(data)||unsuccessful(receipt?{...data,won:receipt.won}:data)
+  const pending=!failed&&!receipt&&(inProgress(data)||!round&&!!data.combat?.submitted)
   const message=receipt?.message||(path==='build'&&estateReceipt(data))||(failed&&!data.note?'未成，详情见回执。':pending&&!data.note?'已受理，等待结算。':msg(data))
   const entry={at:new Date().toLocaleTimeString('zh-CN',{hour12:false}),ok:!failed,pending,
     path,mode:body?.mode,title:receipt?.title||cmd.title,message,receipt,data:withoutSecrets(data)}
@@ -107,7 +109,7 @@ export function record(role,path,body,data){
 export function outcome(role,path,data){
   const entry=role.logs[0]
   if(entry?.path===path&&JSON.stringify(entry.data)===JSON.stringify(withoutSecrets(data)))return entry
-  const failed=unsuccessful(data)
+  const failed=rejectedOrder(data)||unsuccessful(data)
   return {ok:!failed,title:actionLabel(path,data),message:msg(data),data:withoutSecrets(data)}
 }
 

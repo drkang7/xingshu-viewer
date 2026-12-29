@@ -5,6 +5,7 @@ from pathlib import Path
 import socket
 import sys
 import threading
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from server import create_server
@@ -70,6 +71,20 @@ def test():
     try:
         fetch("/api/say", {}, 405)
         fetch("/api/world", {}, 405)
+        # Headers and a small body can arrive in distinct loopback packets.
+        # Even on Windows this should be an explicit refusal, not a reset.
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            conn.putrequest("POST", "/api/world")
+            conn.putheader("Content-Length", "2")
+            conn.endheaders()
+            time.sleep(.002)
+            conn.send(b"{}")
+            rejected = conn.getresponse()
+            assert rejected.status == 405 and rejected.getheader("Allow") == "GET"
+            rejected.read()
+        finally:
+            conn.close()
         fetch("/soul/panel", status=401)
         fetch("/soul/connect", {"key":key}, 403, Origin="https://example.org")
         fetch("/soul/connect", {"key":key}, 403, **{"Sec-Fetch-Site":"cross-site"})

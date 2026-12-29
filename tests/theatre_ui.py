@@ -63,7 +63,7 @@ def virtual(route):
                         if n=='theatreDancer.js':
                             before,draw=code.split('export function drawDancer(c,actor){')
                             for anchor,k in [('appendage(c,s,p)','hair'),('robe(c,s,p,false)','feet'),
-                                             ('torso(c,s,p)','farArm'),('if(silkAtlas?.ready)skirt(c,s,p)','chest'),
+                                             ('torso(c,s,p)','farArm'),('skirt(c,s,p)','chest'),
                                              ('robe(c,s,p,true)','skirt'),('face(c,s,p)','arm'),('if(kind)tool(c,p,s,kind)','face')]:
                                 draw=draw.replace(anchor,"c.getImageData(0,0,1,1);window.__mark?.('"+k+"');"+anchor)
                             code=before+'export function drawDancer(c,actor){'+draw
@@ -260,6 +260,46 @@ def stage(p,width,height):
         if(!d.theatre)throw Error('No stage for '+key)
         return [d.theatre,d.beat,d.progress]
       }
+      window.workshop=async()=>{
+        const {occupation}=await import('/static/theatreRest.js')
+        const d=S.d,flags=document.getElementById('scene').dataset
+        const saved=[notices.length,score.length,S.readAt,S.first]
+        const before=()=>{if(flags.beat)throw Error('task created a new event')}
+        function check(key){
+          frame(145)
+          const expected=flags.occupation
+          if(expected!==key)throw Error('pose '+expected+' instead of '+key)
+          before()
+        }
+        S.readAt=Date.now()
+        me.cult=true;await scenery(false);check('meditate')
+        // A rebuilt label should never fly across the entire window from 0,0.
+        for(const e of document.querySelectorAll('#sights .marker:not([hidden])')){
+          const {x,y}=e.getBoundingClientRect()
+          const m=new DOMMatrix(e.style.transform)
+          if(Math.max(Math.abs(x-m.e),Math.abs(y-m.f))>1)throw Error('lost label anchor')
+        }
+        me.cult=false;await scenery(false);check('')
+        d.gathering={remaining:25,pool_id:garden.id}
+        check('gather')
+        S.first=true;check('gather')
+        d.gathering={remaining:25,resource:'iron_ore'}
+        check('ore')
+        d.combat={remaining:15,id:'pending'}
+        check('ready')
+        S.first=false;d.combat.submitted=true;check('waiting')
+        d.combat.interrupted=true;check('ore')
+        delete d.combat
+        S.readAt-=26000;check('');delete d.gathering
+        S.readAt=Date.now();d.dismantling={remaining:55};check('dismantle')
+        delete d.dismantling;d.preparing_org={remaining:42};check('prepare')
+        delete d.preparing_org;me.trial={remaining:22};check('trial')
+        if(occupation(d,me,24)||occupation(d,friend)||occupation(d,{...me,body_dead:true})||
+           occupation(d,{...me,spirit_vessel:true}))throw Error('leaked activity')
+        delete me.trial;check('')
+        S.readAt=saved[2];S.first=saved[3]
+        if(notices.length!==saved[0]||score.length!==saved[1])throw Error('task caused a second receipt or sound')
+      }
       window.suite=async()=>{
         S.first=true
         show('clash',.512)
@@ -327,6 +367,9 @@ def stage(p,width,height):
         if(pin(wolf.id)!==stable[1]||pin(outsider.id)!==stable[0]||hud()!==stable[3]||landscape()!==stable[4])throw Error('combat displaced witnesses')
         score.length=0
         show('guard',.55)
+        if(score.some(q=>q.cue==='claw'))throw Error('belated growl started over impact')
+        score.length=0
+        show('guard',.38)
         if(!score.some(q=>q.cue==='claw'&&q.beast==='beast')||warm?.beast!=='beast'||Object.keys(warm.tags[0]).length!==3)throw Error('beast mix missing '+JSON.stringify(warm))
         show('guard',.512)
         const {actor:tiger,contact:shield,h:scale}=window.__beat
@@ -359,7 +402,7 @@ def stage(p,width,height):
         if(!window.__beat.calm||window.__beat.lens||!result?.classList.contains('is-shown'))throw Error('reduced motion lost result')
         delete document.documentElement.dataset.calm
         frame(141)
-        sounds.length=0;show('fight',.57);frame(800);frame(820)
+        sounds.length=0;show('fight',.54);for(let i=0;i<45&&!sounds.includes('shield');i++)frame(63)
         const d=document.getElementById('scene').dataset
         if(d.exchange!=='1'||!sounds.includes('hit')||!sounds.includes('shield'))throw Error('Bad strike score '+JSON.stringify(sounds)+d.exchange)
         frame(1100);frame(90)
@@ -426,6 +469,7 @@ def stage(p,width,height):
         return
     if len(sys.argv)<2 or sys.argv[1] in ['all','capture']:
         capture(p)
+    p.evaluate('workshop()')
     for key in selected:
         if key=='indoor' or key=='secret':
             continue
@@ -510,6 +554,56 @@ def movie(p,w,h):
         film.dispose()
       }
       if(new Set(visible).size!==4)throw Error('background collision')
+      const {takeSample,sevenScenes}=await import('/static/showcase.js')
+      const cuesAt=v=>JSON.stringify(v.cues.map(q=>[q.cue,q.timeMs]))
+      const keysAt=v=>JSON.stringify(v.chapters.map(q=>[q.start,q.at,q.end]))
+      const pixels=()=>c.getImageData(0,0,w,h).data
+      function compare(expected,shot){
+        const current=pixels()
+        let n=0,peak=0,x=w,y=h,right=0,bottom=0,sum=0
+        for(let i=0;i<expected.length;i+=4){
+          const diff=Math.max(Math.abs(current[i]-expected[i]),Math.abs(current[i+1]-expected[i+1]),
+            Math.abs(current[i+2]-expected[i+2]),Math.abs(current[i+3]-expected[i+3]))
+          if(!diff)continue
+          n++;sum+=diff;peak=Math.max(peak,diff)
+          const u=(i/4)%w,v=Math.floor(i/4/w)
+          x=Math.min(x,u);y=Math.min(y,v);right=Math.max(right,u);bottom=Math.max(bottom,v)
+        }
+        // Skia's GPU blend can round an 8-bit channel by one at a few
+        // antialiased edge pixels. Keep a tight area cap as well.
+        if(peak<=1&&n<=Math.ceil(w*h*.0001))return
+        throw Error('seek mismatch '+JSON.stringify({shot,n,peak,sum,x,y,right,bottom}))
+      }
+      for(const e of sevenScenes()){
+        const film=await takeSample(e,{...opts,readings:true})
+        const able=e.id!=='rise',marks=cuesAt(film),stops=keysAt(film),monitor=film.monitorCues
+        if(film.canFirst!==able||film.first)throw Error('camera eligibility '+e.id)
+        const at=film.chapters[0].at
+        film.draw(c,at)
+        const wide=hash(),beforeWide=pixels()
+        if(film.setFirst(true)!==able||cuesAt(film)!==marks||keysAt(film)!==stops)
+          throw Error('camera changed timing '+e.id)
+        film.draw(c,at)
+        const near=hash(),beforeNear=pixels()
+        if(monitor!==film.monitorCues||monitor.some(q=>!Number.isFinite(q.pan)||Math.abs(q.pan)>.79))throw Error('review pan jumped')
+        if((wide!==near)!==able)throw Error('camera mismatch '+e.id)
+        film.draw(c,at,{floorRatio:.24})
+        if((near!==hash())!==able)throw Error('wrist did not clear controls '+e.id)
+        film.draw(c,film.durationMs)
+        film.setFirst(false)
+        film.draw(c,at)
+        if(hash()!==wide)compare(beforeWide,'wide-'+e.id)
+        film.setFirst(true);film.draw(c,at)
+        if(hash()!==near)compare(beforeNear,'self-'+e.id)
+        film.dispose()
+        if(film.setFirst(true))throw Error('disposed camera still active')
+      }
+      for(const [data,enable] of [[{actor_id:'visitor',target_id:id},true],
+          [{anonymous:true},false],[{actor_id:'visitor',target_id:'neighbour'},false]]){
+        const film=await takeMovie(__movieCase('gift',data),{...opts,first:true})
+        if(film.first!==enable||film.chapters)throw Error('a shared film changed perspective or exposed captions')
+        film.dispose()
+      }
       window.__moviePhoto=async (key,u,data)=>{
         const film=await takeMovie(__movieCase(key,data),opts)
         const time=285+(film.durationMs-695)*u

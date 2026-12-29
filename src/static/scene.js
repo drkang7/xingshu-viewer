@@ -1,9 +1,9 @@
-import {$,S,btn,icon,pic,h,on,emit,hash,clamp,asset,artReady,toast,plain,ugc,limit,COMPANION,look,zone,where,active,local,
+import {$,S,btn,icon,pic,src,h,on,emit,hash,clamp,asset,artReady,toast,plain,ugc,limit,COMPANION,look,zone,where,active,local,
   here,people,shops,vista,places,pools,inside,shelter,painting,equipped,bond,eventKind,kinds,nights,zones} from './core.js'
 import {vistaSlot} from './vista.js'
 import {Rig} from './rig.js'
 import {Performer,rest} from './motion.js'
-import {getLayers,paintLayers,solve} from './parts.js'
+import {warmHand,drawEye} from './theatreEye.js'
 import {gleam,climate,breeze,aura,link,spectacle,showEvent,endReplay} from './effects.js'
 import {enqueue,peek} from './data.js'
 import {landscape} from './interior.js'
@@ -11,16 +11,20 @@ import {Theatre,rememberCast} from './theatre.js'
 import {StageOutput} from './theatreStage.js'
 import {prepareMovie} from './theatreMovie.js'
 import {drawProp,makeProp,meditationSeat,warmFurnishings} from './theatreRoom.js'
-import {classify} from './theatreEvents.js'
+import {activityContacts,classify,compose} from './theatreEvents.js'
+import {nearbyAction} from './theatreWords.js'
+import {inExchange} from './eventLedger.js'
 import {drawWild,wildSprite} from './theatreWild.js'
 import {wornPet,companion,petVoice} from './theatrePets.js'
 import {dressRoom,fitSuit} from './theatreDancer.js'
-import {env,phase,mix} from './theatrePoses.js'
+import {occupation,Activity} from './theatreRest.js'
+import {paintGround} from './theatreRites.js'
 const {sin,cos}=Math
 const cam={dx:0,dy:0,tx:0,ty:0,zoom:1,tz:1,wind:0,follow:'',mx:0,my:0}
 const stage=$('scene'),light=$('light'),effects=$('effects'),under=light.getContext('2d'),over=effects.getContext('2d')
 const rig=new Rig($('souls'))
 const director=new Theatre()
+const pastime=new Activity()
 const capture=new StageOutput()
 // Subscriptions share one reusable canvas. Copy it in the callback to
 // retain an individual frame, then dispose when recording stops.
@@ -233,6 +237,7 @@ function layout(){
   const signature=JSON.stringify(board.map(o=>[o.id,o.label,o.data.name,o.data.realm,o.data.stock,o.art]))
   if(signature!==built){
     built=signature
+    lastHtml=-Infinity
     $('sights').replaceChildren()
     for(const p of board){
       const isProp=p.kind==='object'
@@ -242,7 +247,7 @@ function layout(){
         h('span','',p.label||limit(p.data.name,11)+(p.kind==='beast'?' · '+p.data.stock:'')))
       node.onpointerenter=e=>tip(p.id,e.clientX,e.clientY)
       node.onpointerleave=hideTip
-      p.node=node;$('sights').append(node)
+      node.hidden=true;p.node=node;$('sights').append(node)
     }
   }else{
     for(const p of board)p.node=previousMarkers.get(p.id)
@@ -354,6 +359,10 @@ export function focus(id){
 }
 export function perspective(){
   S.first=!S.first
+  if(S.first&&look()!=='veil'){
+    warmHand('palm')
+    warmHand('handblade')
+  }
   home(false)
   emit('view')
   toast(S.first?'第一人称 · 拖曳环顾':'回望众生')
@@ -398,16 +407,22 @@ function draw(p,q,t){
     }
   }
   const flip=p.main||p.whale?(p.art==='pine'&&p.main||p.art==='maple'&&p.whale?-1:1):isObj?1:beast?-direction:['people1','people2','npc1','npc3','crowd1','visitors1','visitors3','guests0','guests3','adepts1','adepts3'].includes(p.art)?-direction:direction
+  // A dedicated sitting portrait already contains the folded legs.
+  // Everyone else keeps the pose reached at the end of the actual action.
+  const seated=S.me.cult&&p.art!==look()&&pastime.key==='meditate'
+  const held=p.main&&!seated&&!director.frame?.hidden.has(p.id)&&
+    pastime.pose(under,over,p.art,q,t,rig.players.reduced,W)
   const rigMode=p.main?(S.me.cult?2:1):p.whale?3:isObj?0:4
   const di=(p.art==='maple'?-.021:p.art==='pine'?.061:0)*flip
-  rig.draw({x:x+h*di,y:y-h*.5,h,art:p.art,mode:rigMode,actorId:p.id,focus:q.focus,flip,
+  if(!held)rig.draw({x:x+h*di,y:y-h*.5,h,art:p.art,mode:rigMode,actorId:p.id,focus:q.focus,flip,
     fog:p.kind==='vista'?clamp(.10+(.78-p.v)*1.5,.08,.49):p.main||p.whale||q.focus?0:clamp((.772-p.v)*1.47,0,.46),
     glow:gauze?.095:p.whale?.055:0,veil:p.data.veiled?1:0,
-    alpha:isObj&&(p.data.paused||p.data.stock===0)?.59:1})
+    alpha:isObj&&(p.data.paused||p.data.stock===0)?.59:director.standing(p.id)})
+  if(director.standing(p.id)<1)return
   if(!isObj&&!beast&&dressed){
     const blade=/镇世|剑|神兵|锋|刃|刀/.test(dressed)
     const lamp=/照月灯|灯/.test(dressed)
-    if(blade){
+    if(blade&&!(held&&pastime.beat?.grip)){
       const px=x+(.34+(S.me.cult&&p.main?.1:0))*h,py=y-h*(.52+.026*sin(t*1.62))
       gleam(under,px,py,h*.19,h*.48,'#6ef5e2',.34)
       rig.draw({art:/太虚镇世/.test(dressed)?'jewelry6':'things0',x:px,y:py,h:h*.54,angle:-.81+.053*cos(1.72*t),glow:.095})
@@ -467,8 +482,8 @@ function spoken(mid,sender,receiver,channel,replay=false){
     }
   }
 }
-function respond(ev,replay){
-  const id=ev.actor_id,recipient=ev.target_id,kind=eventKind(ev)
+function respond(ev,replay,{actor:id,target:recipient}){
+  const kind=eventKind(ev)
   if(kind==='letter'){
     const channel=ev.visibility==='private'||ev.kind==='say_dm'?'dm':ev.kind==='say_room'?'room':'other'
     spoken(ev.ref?.message_id,id,recipient,channel,replay)
@@ -489,107 +504,70 @@ const cueHand=(what,intensity=1)=>{
   if(handMotion.move?.action===what&&handMotion.age-handMotion.move.at<.24)return
   handMotion.cue(what,-.5,.41,0,intensity)
 }
-function firstPerson(t){
+let hudPalm,measurePalm=-Infinity
+function wristFloor(t,view){
+  const bottom=view?.floor||H
+  if(!small||S.clean||bottom<H*.71||W>H)return bottom
+  // Put the fingers above the chat ribbon in portrait. The cropped cuff
+  // ends inside the ribbon. A collapsed chat never reserves this space.
+  if(!hudPalm||t-measurePalm>.33||W!==hudPalm.w||H!==hudPalm.h){
+    const box=$('jade')?.getBoundingClientRect()
+    const top=box?.width>W*.67&&box?.top>H*.51?box.top+13:H
+    hudPalm={w:W,h:H,top};measurePalm=t
+  }
+  return Math.min(hudPalm.top,bottom)
+}
+function firstPerson(t,resting){
   if(look()==='veil')return
-  const gear=equipped().map(p=>p.name).join(' ')
-  const action=director.frame,beat=action?.beat,own=beat?.actor===S.me.id
-  const strike=own&&beat.family==='battle'&&!beat.aim&&!beat.timeout&&!beat.rejected&&
-    ['attack','hunt','kill','counter','strike','spar','rob','chase'].includes(beat.mode)
-  const parry=beat?.target===S.me.id&&beat.blocked&&beat.replyWeapon
-  const blade=(!beat||strike||parry)&&beat?.range!=='far'&&!S.me.cult&&
-    (/镇世|剑|神兵|锋|刃|刀/.test(gear)||!!beat?.weapon||!!parry)
-  const art=blade?'handblade':'palm'
-  const h=Math.min(H*(blade?.42:.35),W*(small?.456:.312))
-  const hand=asset(art)
-  if(!hand)return
-  const quiet=rig.players.reduced
-  if(handPose!==art||t-handTime>.31){
-    handEntry=t;handPose=art
-  }
-  handMotion.calm=!!S.me.cult
-  const p=quiet?rest():handMotion.advance(t-handTime,cam.wind)
-  handTime=t
-  const enter=quiet?0:Math.exp(-Math.max(0,t-handEntry)*8)
-  const sheet=getLayers(art,hand),bones=solve(sheet,p)
-  const size=action?.stage,R=size?.right||W,B=size?.floor||H
-  const b=bones.grip,w=hand.naturalWidth,a=hand.naturalHeight
-  const at=(x,y)=>[b.x+b.c*x-b.s*y-w,b.y+b.s*x+b.c*y-a]
-  const end=blade?at(23,21):at(330,158),palm=blade?at(801,397):at(498,291)
-  const melee=blade&&(own||parry)&&action.contact
-  const restScale=Math.min(h,(size?.span||W)*(blade?.52:.48))/a
-  // The cropped edge of a sleeve stays outside the frame. Rotate about
-  // the wrist and solve the reach to the point struck in the live report.
-  function sample(u){
-    const thrust=own||parry?env(u,.227,.492,.562,.91):0
-    const wind=own?env(u,.044,.267,.325,.481):0
-    const recoil=beat?.target===S.me.id&&beat.hit?env(u,.485,.566,.611,.818):0
-    let angle=blade?.313*wind-.076*thrust:.129*recoil+.117*wind-.116*thrust
-    let scale=restScale*(1+.17*thrust-.036*wind)
-    const origin=(r,k)=>[R+Math.max(4,5+k*(p.drift*2.35+cam.mx*15-343*sin(r))),
-      B+Math.max(4,6+k*(cam.my*9-p.rise*2.33-p.reach*.9+Math.max(0,sin(r))*(blade?472:762)))+h*(.175*enter+recoil*.13)]
-    if(melee&&thrust>.001){
-      const contact=action.contact
-      let r=angle,k=scale
-      for(let n=0;n<5;n++){
-        const [x,y]=origin(r,k)
-        const dx=contact.x-x,dy=contact.y-y
-        r=Math.atan2(dy,dx)-Math.atan2(end[1],end[0])
-        k=Math.hypot(dx,dy)/Math.hypot(...end)
-      }
-      angle=mix(angle,r,thrust);scale=mix(scale,k,thrust)
+  const action=director.frame||resting
+  const movement=art=>{
+    const quiet=rig.players.reduced
+    if(handPose!==art||t-handTime>.31){
+      handEntry=t;handPose=art
     }
-    const [x,y]=origin(angle,scale)
-    const project=([rx,ry])=>({x:x+(cos(angle)*rx-sin(angle)*ry)*scale,y:y+(sin(angle)*rx+cos(angle)*ry)*scale})
-    const tip=project(end),hand=project(palm)
-    return {x,y,hand,tip,scale,angle,p:{action:'sword',angle:Math.atan2(tip.y-hand.y,tip.x-hand.x)}}
+    handMotion.calm=!!S.me.cult
+    const p=quiet?rest():handMotion.advance(t-handTime,cam.wind)
+    handTime=t
+    const enter=quiet?0:Math.exp(-Math.max(0,t-handEntry)*8)
+    return {p,enter}
   }
-  const pose=sample(action?.u||0)
-  const {x,y,scale,angle,hand:{x:px,y:py}}=pose
-  if(own&&action.actor.hidden){
-    Object.assign(action.actor,{hand:pose.hand,tip:pose.tip})
-    if(melee){
-      Object.assign(action.actor,{cameraBlade:true,kind:'blade',p:pose.p})
-      action.sample=sample
-    }
-  }
-  if(parry&&action.target?.hidden)
-    Object.assign(action.target,{hand:pose.hand,tip:pose.tip,kind:'blade',p:pose.p})
-  return ()=>{
-    over.save()
-    if(size){over.beginPath();over.rect(size.left,0,size.span,B);over.clip()}
-    over.translate(x,y);over.rotate(angle)
-    over.globalAlpha=S.phase==='night'?.88:1
-    paintLayers(sheet,p,(img,cx,cy,r)=>{
-      over.save();over.translate((cx-w/2)*scale,(cy-a/2)*scale);over.rotate(r)
-      over.drawImage(img,-img.width*scale*.5,-img.height*scale*.5,img.width*scale,img.height*scale)
-      over.restore()
-    },bones)
-    over.restore()
-    if(!blade&&/照月灯|灯/.test(gear)){
-      const lightY=py-h*.31
-      gleam(over,px,lightY,h*.42,h*.46,'#ffcb73',.6)
-      const lamp=asset('things1')
-      if(lamp)over.drawImage(lamp,px-.225*h,lightY-.225*h,h*.45,h*.45)
-    }
-    if(!blade&&S.me.cult)gleam(over,px,py,.26*h,.18*h,'#ffed9c',.39+p.rise*.025)
-  }
+  return drawEye(over,action,{self:S.me.id,width:W,height:H,small,cam,movement,
+    floor:wristFloor(t,action?.stage),gear:equipped().map(p=>p.name).join(' '),night:S.phase==='night',cult:S.me.cult})
 }
 function occupied(x,y,w,h,rects){
   return rects.some(r=>x+w>r.x&&x<r.x+r.w&&y+h>r.y&&y<r.y+r.h)
 }
 function placeLabels(t){
   const rects=[]
+  const action=director.frame
+  if(action?.stage.first&&!action.notice){
+    // Keep names off the foreground grip, tools and workbench.
+    const v=action.stage
+    const x=action.actor.hand?.x??v.right
+    const base=action.wristFloor||v.floor
+    const left=action.beat.family==='battle'?v.right-v.span*.38:Math.min(x-.84*v.h,v.x)
+    rects.push({x:left,y:base-v.h*.78,w:v.right-left,h:v.h*.78})
+  }
+  // A bystander's name below the paws of a lunging beast looks like
+  // the monster's name. Let tags route around bodies as well as words.
+  if(action?.beat.family==='battle'&&!action.notice){
+    for(const member of action.cast){
+      if(member.hidden)continue
+      const r=member.h,w=r*(member.wild?.48:.262)
+      rects.push({x:member.x-w,y:member.y-r*.81,w:2*w,h:r*.86})
+    }
+  }
   // Give the two foreground silhouettes some breathing room at every
   // frame. Use standing positions so a swinging sleeve never chases a label.
   const figures=[]
   for(const p of board){
-    if(!(p.main||p.whale)||p.main&&S.first)continue
-    const body=project(p,t),r=body.h
+    if(!(p.main||p.whale||pos.get(p.id)?.acting)||p.main&&S.first)continue
+    const body=pos.get(p.id)||project(p,t),r=body.h
     figures.push({x:body.x-r*.26,y:body.y-r*.97,w:r*.52,h:r*.81})
   }
   if(!S.clean){
     // Account for docked drawers and for the real height of long names.
-    const ui=document.querySelectorAll('#hud > :is(#vitals,#place,#utility,#lens,#nav,#mobileBag,#jade,#jadeMini),#shelf,#mail,#playDesk,#mode-dock,#mode-dock .watch-action,#interlude.visible')
+    const ui=document.querySelectorAll('#hud > :is(#vitals,#place,#utility,#lens,#nav,#mobileBag,#jade,#jadeMini),#shelf,#mail,#playDesk,#mode-dock,#mode-dock .watch-action,#clash-ticket,#interlude.visible,.field-note.is-live')
     for(const el of ui){
       if(el.hidden)continue
       const r=el.getBoundingClientRect()
@@ -598,35 +576,47 @@ function placeLabels(t){
     }
   }
   for(let i=bubbles.length-1;i>=0;i--){
-    const b=bubbles[i],q=pos.get(b.id)||pos.get(S.me.id)||{x:W*.5,y:H*.51,h:H*.08}
-    if(t>b.end){b.node.remove();bubbles.splice(i,1);continue}
+    const b=bubbles[i],mark=b.cameo&&nearbyMark(b.cameo)
+    if(t>b.end||b.cameo&&(!mark||director.running||active()!==b.zone)){
+      b.node.remove();bubbles.splice(i,1);continue
+    }
+    const q=mark?.q||pos.get(b.id)||pos.get(S.me.id)||{x:W*.5,y:H*.51,h:H*.08}
     const w=b.node.offsetWidth,h=b.node.offsetHeight
     let xy
-    for(const shift of [0,1,-1,2,-2]){
+    for(const shift of b.cameo?[0,.37,-.37]:[0,1,-1,2,-2]){
       let x=clamp(q.x-w*.5+(w*.68*shift),12,W-w-12)
       let y=clamp(q.y-q.h-h-15,small?125:140,H-h-90)
-      for(const step of [0,-1,1,-2,2,-3]){
+      for(const step of b.cameo?[0,-1,-2,-3]:[0,-1,1,-2,2,-3]){
         const top=y+step*(h+7)
+        if(b.cameo&&(top+h>q.y-q.h||occupied(x,top,w,h,figures)))continue
         if(top>8&&top+h<H-6&&!occupied(x,top,w,h,rects)){xy={x,y:top};break}
       }
       if(xy)break
     }
-    b.node.style.opacity=xy?'1':'0';b.node.style.pointerEvents=xy?'auto':'none'
+    b.node.style.opacity=xy?'1':'0';b.node.style.pointerEvents=xy&&!b.cameo?'auto':'none'
     if(xy){b.node.style.transform='translate3d('+Math.round(xy.x)+'px,'+Math.round(xy.y)+'px,0)';rects.push({...xy,w,h})}
   }
+  const markers=[]
   for(const p of [...board].sort((a,b)=>Number(!!(b.main||b.whale))-Number(!!(a.main||a.whale)))){
     const q=pos.get(p.id)
     const show=!!q&&(p.main||p.whale||S.labels&&p.kind!=='vista'||p.id===hovered||p.id===cam.follow||
       p.kind==='object'&&(!small&&(['portal','stele','garden','array','resource','hall','pool','shop'].includes(p.group)||
         currentRoom()&&['cave','room','shelter'].includes(p.group))||small&&['portal','garden','array'].includes(p.group)))
-    if(!show){if(p.node)p.node.hidden=true;continue}
+    // The actor's action already identifies them. Never chase the face or
+    // a moving weapon with the standing label, even when both feet lift.
+    if(!show||q.acting&&!S.labels&&p.id!==hovered){if(p.node)p.node.hidden=true;continue}
     if(!p.node){
       const name=p.kind==='vista'?(p.wanderer?'游历身影':'远处修士'):p.data.name
       p.node=btn('marker',name,()=>activate(p.id),limit(name,9))
       $('sights').append(p.node)
     }
-    p.node.hidden=false
-    const w=p.node.offsetWidth,h=p.node.offsetHeight
+    if(p.node.hidden)p.node.hidden=false
+    markers.push({p,q})
+  }
+  // Measure the entire crowd after insertion. Alternating writes and
+  // offsetWidth here forces a synchronous layout for every single person.
+  for(const m of markers){m.w=m.p.node.offsetWidth;m.h=m.p.node.offsetHeight}
+  for(const {p,q,w,h} of markers){
     let x=Math.round(q.x-w*.5),y=Math.round(p.main||p.whale?q.y+3:q.y-q.h-h-7)
     const clear=(a,b)=>a>=3&&a+w<=W-4&&b>=4&&b+h<=H-10&&!occupied(a,b,w,h,rects)
     if((p.kind==='object'||p.kind==='beast')&&occupied(x,y,w,h,figures)){
@@ -635,11 +625,11 @@ function placeLabels(t){
       if(spot==null){p.node.hidden=true;continue}
       y=spot
     }
-    if((p.main||p.whale)&&!clear(x,y)){
+    if((p.main||p.whale)&&!q.acting&&!clear(x,y)){
       const above=Math.round(q.y-q.h-h-9),mid=Math.round(q.y-q.h*.46)
       const spot=[[x,above],[Math.round(q.x+q.h*.24),mid],[Math.round(q.x-q.h*.24-w),mid]]
         .find(([a,b])=>clear(a,b))
-      if(spot)[x,y]=spot
+      if(spot&&!occupied(spot[0],spot[1],w,h,figures))[x,y]=spot
     }
     if(!clear(x,y)){
       p.node.hidden=true;continue
@@ -673,19 +663,24 @@ function frame(now){
   if(stage.dataset.petals!==String(breeze.leaves.length))stage.dataset.petals=String(breeze.leaves.length)
   cam.zoom+=(cam.tz-cam.zoom)*k;cam.dx+=(cam.tx-cam.dx)*k;cam.dy+=(cam.ty-cam.dy)*k
   moveBackdrop()
+  const atWrist=S.first&&look()!=='veil'
   director.update(now,W,H,rig.players.reduced,id=>{
     const p=board.find(o=>o.id===id)
-    if(p&&!(p.main&&S.first))return project(p,t)
-  })
+    if(p&&!(p.main&&atWrist))return project(p,t)
+  },()=>board.filter(q=>(q.main&&!atWrist||q.whale||q.kind==='actor'&&q.size>.2)).map(q=>project(q,t)))
   if(rewatch&&!director.replay){
     rewatch=false;document.body.classList.remove('watching')
   }
   under.clearRect(0,0,W,H);over.clearRect(0,0,W,H)
   climate(under,W,H,t,cam,false,shelter(),!rig.gl)
+  const currentTask=local()&&!rewatch?occupation(S.d,S.me,Math.max(0,(Date.now()-(S.readAt||Date.now()))/1000)):''
+  if(currentTask)pastime.set(currentTask,S.me.id,S.d.bag||[])
+  else if(pastime.beat)pastime.clear()
+  if(stage.dataset.occupation!==currentTask)stage.dataset.occupation=currentTask
   rig.begin(t,S.phase,cam.wind)
   pos.clear()
   for(const p of board){
-    if(S.first&&p.main||director.claims(p.id))continue
+    if(S.first&&p.main&&(atWrist||!pastime.beat&&!director.frame)||director.claims(p.id))continue
     const q=project(p,t)
     if(target&&target!==p){
       const nearFocus=cam.zoom>1.57
@@ -714,8 +709,18 @@ function frame(now){
   if(a&&b&&bond())link(over,a,b,t)
   climate(over,W,H,t,cam,true,shelter())
   spectacle(over,W,H,now,pos)
-  const palm=S.first&&local()?firstPerson(t):null
+  let resting
+  if(!director.frame&&atWrist&&local()&&pastime.beat&&['gather','ore','dismantle','prepare'].includes(pastime.key)){
+    const h=Math.min(H*.412,W*.454)
+    resting=pastime.frame(t,h,-1,{x:W*.71,y:H*.82},rig.players.reduced,true)
+    Object.assign(resting.stage,{left:0,right:W,span:W,floor:H})
+  }
+  const palm=atWrist&&local()?firstPerson(t,resting):null
   if(director.frame)director.frame.handLayer=palm
+  else if(resting&&palm){
+    resting.handLayer=palm
+    paintGround(over,resting)
+  }
   director.draw(over,pos)
   if(!director.frame)palm?.()
   if(capture.listeners.size)capture.draw(t,stage,light,rig.node,effects,!rig.gl)
@@ -781,7 +786,7 @@ function bubble({ch,msg}){
   const title=(ch==='dm'?'密语 · ':'')+(msg.from_name||msg.from_id||'来信')
   const node=btn('bubble'+(msg.from_id===COMPANION?' whale':''),'展开传音',()=>emit('mail',{ch,mid:msg.id}),
     h('b','',title),limit(ugc(msg.ugc),60))
-  const last=bubbles.find(b=>b.id===msg.from_id)
+  const last=bubbles.find(b=>!b.cameo&&b.id===msg.from_id)
   if(last){last.node.remove();bubbles.splice(bubbles.indexOf(last),1)}
   $('bubbles').append(node)
   bubbles.push({node,id:msg.from_id,end:performance.now()+9500})
@@ -795,41 +800,79 @@ function dismissReplay(reset=false){
   document.body.classList.remove('watching')
   endReplay()
 }
-export function play(ev,replay=false){
-  if(!ev||(!replay&&(!local()||!rendering||S.gallery||S.reviewing)))return
+// Groups may contain several buildings. Resolve the actual member first.
+// A headcount silhouette, the player or the screen centre cannot stand in
+// for a stranger who has left the room or moved out of view.
+function nearbyMark(id){
+  if(!id||id===S.me.id)return
+  for(const p of board){
+    const item=p.kind==='object'?p.items.find(x=>x.id===id):
+      (p.kind==='actor'||p.kind==='beast')&&p.id===id?p.data:null
+    if(!item)continue
+    const q=pos.get(p.id)
+    if(q&&!q.acting&&q.x>0&&q.x<W&&q.y>0&&q.y-q.h*.5<H)return {id:p.id,kind:p.kind,item,q}
+  }
+}
+function observeNearby(ev,contacts,detail){
+  if(director.running||ev.anonymous||ev.visibility==='private'||ev.source==='chronicle'||
+      contacts.zone&&contacts.zone!==active())return
+  const visible=id=>nearbyMark(id)?.item
+  const shot=compose(ev,{self:S.me.id,get:visible})
+  const note=nearbyAction(shot,visible)
+  if(!note)return
+  const {actor,target,motion,weight,anchor}=note
+  const old=bubbles.find(b=>b.cameo),now=performance.now()
+  const same=!!shot.id&&old?.event===shot.id
+  if(!detail&&!same){
+    if(nearbyMark(actor)?.kind==='actor')rig.players.cue(actor,motion,target,0,.78)
+    if(target!==actor&&nearbyMark(target)?.kind==='actor'&&['gift','battle'].includes(motion))
+      rig.players.cue(target,motion==='gift'?'greeting':motion,actor,.15,.68)
+  }
+  if(S.clean||!weight||old&&old.end>now&&(!same&&weight<=old.weight||same&&weight<old.weight))return
+  if(old){old.node.remove();bubbles.splice(bubbles.indexOf(old),1)}
+  if(bubbles.length>=4)return
+  const node=h('div','field-note',note.name&&h('span','',note.name),h('bdi','',note.what),
+    note.detail&&h('span','',note.detail))
+  node.dataset.tone=note.tone
+  node.style.setProperty('--theatre-x','0px')
+  node.style.transitionProperty='opacity'
+  $('bubbles').append(node)
+  // Chat takes precedence in placeLabels. A notice never evicts a message.
+  bubbles.unshift({node,id:nearbyMark(anchor).id,cameo:anchor,weight,zone:active(),event:shot.id,
+    end:now+(weight===3?4600:3500)})
+}
+export function play(ev,replay=false,detail=false){
+  if(!ev||!replay&&(!rendering||S.gallery||S.reviewing||detail&&rewatch))return
   const dir=classify(ev)
   const kind=dir.family
-  const mine=ev.actor_id===S.me.id||ev.target_id===S.me.id||ev.visibility==='private'||['action','snapshot','observation','rehearsal'].includes(ev.source)
-  if(!replay&&!mine&&ev.zone_id!==S.zone&&kind!=='rift')return
+  const contacts=activityContacts(ev,S.me.id,dir)
+  const {actor,target,victim,zone}=contacts
+  const participant=inExchange(ev,S.me.id)
+  const mine=participant||!!S.me.id&&[actor,target,victim].includes(S.me.id)||ev.visibility==='private'||contacts.localReceipt
+  if(!replay&&!local()&&(mine||kind==='letter'))return
   if(!replay&&kind==='letter'){
-    if(rewatch||dir.failed||ev.kind==='messages_read'||ev.path==='messages/read')return
+    if(detail||rewatch||dir.failed||ev.kind==='messages_read'||ev.path==='messages/read')return
     const direct=dir.mode==='dm'||dir.mode==='anonymous_dm'
-    if(direct&&!mine)return
+    if(!mine&&(direct||zone!==S.zone))return
     const mid=ev.ref?.message_id??ev.result?.message_id??ev.message_id
-    spoken(mid,ev.actor_id,ev.target_id,direct?'dm':dir.mode)
+    spoken(mid,actor,target,direct?'dm':dir.mode)
     return
   }
-  if(!replay&&rewatch&&!(mine&&(kind==='battle'||kind==='move')))return
+  if(!replay&&rewatch&&!participant&&!(mine&&(kind==='battle'||kind==='move')))return
   if(replay){
     emit('closeAll')
-    if(ev.zone_id&&S.world.zones?.[ev.zone_id]&&active()!==ev.zone_id)travel(ev.zone_id)
+    if(zone&&S.world.zones?.[zone]&&active()!==zone)travel(zone)
     else {S.first=false;home(false);emit('view')}
     clearBubbles();endReplay()
     rewatch=true
     document.body.classList.add('watching')
   }
-  const focus=replay||mine&&dir.key!=='world_event'
+  const focus=replay||participant||mine&&(dir.key!=='world_event'||victim===S.me.id&&!!victim)
   if(focus){
-    if(director.submit(ev,replay,actorArt))respond(ev,replay)
+    if(director.submit(ev,replay,actorArt)&&!detail)respond(ev,replay,contacts)
     return
   }
-  // A bystander's gesture stays at its actual depth. It must not pull the
-  // camera away from the active player, interrupt a report or replay twice.
-  if(director.running)return
-  const anchor=kind==='gift'?ev.target_id||ev.actor_id:ev.actor_id
-  if(kind!=='rift'&&!board.some(p=>p.id===anchor))return
-  respond(ev,false)
-  if(['gift','battle','smoke','rift','forge','break'].includes(kind))showEvent(ev,anchor,false)
+  if(!mine&&!rewatch)observeNearby(ev,contacts,detail)
 }
 let tapTimer,downTime,pinch=0
 const distance=()=>{
@@ -857,11 +900,7 @@ export function startScene(){
   on('event',ev=>play(ev))
   // The original live event already triggered its gestures. A later report
   // may add a full exchange or a result; let the queue splice in that part.
-  on('eventDetail',ev=>{
-    if(!local()||!rendering||S.gallery||S.reviewing||rewatch)return
-    if(ev.actor_id!==S.me.id&&ev.target_id!==S.me.id&&ev.visibility!=='private')return
-    director.submit(ev,false,actorArt)
-  })
+  on('eventDetail',ev=>play(ev,false,true))
   on('message',entry=>{
     bubble(entry)
     if(!local()||S.gallery||!rendering||rewatch)return

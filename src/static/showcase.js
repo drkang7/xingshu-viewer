@@ -30,8 +30,9 @@ export function sevenScenes(){
       forging('brew',{spirit_herb:2},item('recovery_pill','温养丹'),'high')),
     scene('hammer','开炉锻器','天工矿壑','craft_valley','day',
       forging('forge',{fine_iron:2},item('fire_sword','赤焰剑'))),
-    scene('fireDuel','丹凤朝阳','星枢广场','central_plaza','dusk',battle([{...first,element:'fire'},second],'far')),
-    scene('rise','引雷破境','坠星地炉','star_kiln','night',{kind:'breakthrough'}),
+    scene('fireDuel','丹凤朝阳','星枢广场','central_plaza','dusk',battle([
+      {...first,element:'fire',manuals:['丹凤朝阳']},{...second,element:'ice',manuals:['寒霜回流']}],'far')),
+    scene('rise','引雷破境','坠星地炉','star_kiln','night',{kind:'breakthrough',result:{succeeded:true}}),
     scene('gift','一莲相赠','青岚药谷','herb_garden','dawn',{kind:'face_give',target_id:partner.id,result:item('moon_lotus','月莲')})
   ]
 }

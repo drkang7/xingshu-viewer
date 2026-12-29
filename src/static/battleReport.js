@@ -1,6 +1,6 @@
 // Combat reports come from /look, receipts and private world_event frames.
 // Never decide a winner from prose, a roll, an empty ward, or "out" alone.
-import {eventRound} from './eventLedger.js'
+import {completeActions,receiptRound,inExchange,eventRound} from './eventLedger.js'
 
 const list=v=>Array.isArray(v)?v.filter(x=>x&&typeof x==='object'):[]
 const text=s=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,96):''
@@ -20,13 +20,48 @@ export const moveName=a=>a?.timeout?'未及出招':names.get(a?.mode)||'交招'
 export const pct=n=>Number.isFinite(n)?Math.round(n*1000)/10+'%':''
 export const isMonster=a=>a?.beast===true||a?.mode==='pounce'
 export const clock=n=>n?new Date(n+28800000).toISOString().slice(5,19).replace('T',' '):'时间未录'
+
+// A counterattack or another turn in the same report can carry the final
+// state. Preserve the separate strikes for playback and combine only status.
+function participant(actions,self){
+  let own
+  for(const a of actions){
+    if(!self||keyOf(a)!==self)continue
+    if(!own){own=a;continue}
+    const next={...own,...a}
+    for(const k of ['body_dead','escape','out'])if(own[k]===true)next[k]=true
+    own=next
+  }
+  return own
+}
+function manyParticipants(r,actions){
+  if(r?.manyParticipants===true)return true
+  const group=new Set()
+  const add=x=>{const actor=keyOf(x)||id(x);if(actor)group.add(actor)}
+  for(const a of actions){
+    add(a)
+    if(!keyOf(a)&&actions.length>2)return true
+    for(const target of Array.isArray(a.targets)?a.targets:[a.targets])add(target)
+    for(const h of list(a.hits)){
+      add(h.target||h.target_id)
+      for(const k of Object.keys(h.intercepted||{}))add(k)
+    }
+    if(group.size>2)return true
+  }
+  // Replays also contain item names in members. The original party marker
+  // is captured before that lookup table is built.
+  if(r?.manyParticipants==null)for(const m of list(r?.members))add(m)
+  return group.size>2
+}
 export function judgeRound(report,self,details={}){
   const actions=list(report?.actions)
-  const own=actions.find(a=>keyOf(a)===self)
+  const own=participant(actions,self)
   const mode=own?.mode||details.mode
   const rival=actions.find(a=>keyOf(a)!==self&&keyOf(a))
+  const party=!!details.manyParticipants||manyParticipants(report,actions)
+  const duel=!!own&&!!rival&&!party
   const winner=keyOf(details.winner)||id(details.winner),loser=keyOf(details.loser)||id(details.loser)
-  const stated=flag(details.won)??(self&&winner===self?true:self&&loser===self?false:undefined)
+  const stated=self&&winner===self?true:self&&loser===self?false:flag(details.won)
   const end=!!(report?.finished===true||details.finished===true||stated!=null||own?.body_dead===true||own?.escape===true)
   const defeated=id(own?.defeated_by)
   const down=actions.filter(a=>self&&id(a.defeated_by)===self&&keyOf(a)!==self&&a.escape!==true)
@@ -39,34 +74,87 @@ export function judgeRound(report,self,details={}){
   else{
     if(won==null&&end&&own&&defeated)won=false
     // Only a final one-on-one with explicit personal defeat credit is decisive.
-    if(won==null&&end&&own&&actions.length===2&&rival&&down.includes(rival)&&
+    if(won==null&&end&&duel&&down.some(a=>keyOf(a)===keyOf(rival))&&
        own.out!==true&&own.escape!==false&&mode!=='tame'&&mode!=='seize')won=true
     if(won!=null){
       const titles={hunt:['猎妖获胜','猎妖失利'],spar:['切磋获胜','切磋落败'],tame:['驯妖成功','驯妖未成'],seize:['夺舍成功','夺舍未成']}
       const group=Object.hasOwn(titles,mode)?titles[mode]:['交锋胜利','交锋失利']
       title=group[won?0:1];tone=won?'win':'loss'
     }else if(own?.escape===false)title='突围受阻'
-    else if(end&&rival?.escape===true&&actions.length===2){title='对手脱身';tone='even'}
+    else if(end&&duel&&participant(actions,keyOf(rival))?.escape===true){title='对手脱身';tone='even'}
     else if(end){title='交锋结束';tone='even'}
     else title=own?.timeout?'未及出招':(report?.round?'第 '+report.round+' 回合':'交锋中')
   }
-  return {won,title,tone,end,own,down}
+  return {won,title,tone,end,own,down,party,inferred:won===true&&stated==null}
+}
+
+// As in the official field receipt, a beast killed at a place leaves
+// stones on the ground. Apply this per layer before combining it with a
+// personal receipt. The same round can contain both kinds of stones.
+export function stoneLocation(d){
+  if(!d?.place_id||!d.beast_id||num(d.loot_stones)==null)return d
+  const {loot_stones,...rest}=d
+  return {...rest,ground_stones:num(d.ground_stones)??loot_stones}
+}
+
+// Keep public and local layers separate until their owners are known.
+// Being a target, guard or witness does not confer the attacker's loot.
+export function perspective(e,r,self,d){
+  const local=['observation','snapshot','action','practice','rehearsal'].includes(e.source)
+  const addressed=e.visibility==='private'&&(e.target_id||d.target_id)===self
+  const visible=!!self&&!e.anonymous&&e.source!=='chronicle'
+  const owns=(layer,fallback)=>layer?.actor_id?layer.actor_id===self||layer.actor_id==='system'&&addressed:fallback
+  const world=owns(e,local||addressed)
+  const split=!!e.ref&&!!e.result
+  const root=split?e.result.data||e.result:d
+  const ownRoot=owns(root,split&&local||world)
+  const refRound=split&&r&&eventRound(e.ref)===r
+  const ownRound=owns(r,refRound?owns(e.ref,world):ownRoot)
+  let out={}
+  const apply=(layer,fallback)=>{
+    if(!layer||typeof layer!=='object'||Array.isArray(layer))return
+    const value=stoneLocation(layer)
+    if(visible&&owns(layer,fallback))out={...out,...value}
+    else for(const k of ['winner','loser','finished','mode','ground_stones'])if(value[k]!=null)out[k]=value[k]
+  }
+  const nested=(layer,canRead)=>{
+    apply(layer?.result,canRead)
+    apply(layer?.receipt,canRead)
+  }
+  apply(r,ownRound)
+  nested(r,ownRound)
+  if(split){nested(e.ref,owns(e.ref,world));apply(e.ref,world)}
+  const direct=!split&&r?.actor_id&&!root?.actor_id?ownRound:ownRoot
+  nested(root,direct)
+  apply(root,direct)
+  for(const action of list(r?.actions))if(keyOf(action)===self)nested(action,true)
+  if(r?.manyParticipants==null&&(!r?.combat_id||!d.combat?.id||d.combat.id===r.combat_id)&&
+     new Set(list(d.combat?.members).map(keyOf).filter(Boolean)).size>2)out.manyParticipants=true
+  return out
+}
+export function missedHit(h,a={}){
+  if(h.evaded===true||h.dodged===true)return '闪避'
+  if(h.hit===false||h.missed===true||a.missed===true&&h.hit!==true)return '未中'
+  return ''
 }
 
 // Compact allowlist. Neither arbitrary server messages nor the rest of a
 // player's snapshot, chat, inventory or account data enter local storage.
 function strike(a){
   const o={id:keyOf(a),mode:text(a.mode)}
-  for(const k of ['perfect','timeout','exposed','escape','out','beast','body_dead'])
+  for(const k of ['perfect','timeout','exposed','escape','out','beast','body_dead','missed'])
     if(flag(a[k])!=null)o[k]=a[k]
   for(const k of ['ward','chance','successes','injury','focus','momentum','slot_chance'])
     if(num(a[k])!=null)o[k]=a[k]
   for(const k of ['weapon_id','item_id','zone_id','routed','defeated_by'])if(id(a[k]))o[k]=id(a[k])
+  if(typeof a.element==='string'&&/^[a-z]{1,16}$/.test(a.element))o.element=a.element
+  const weapon=typeof a.weapon==='string'?a.weapon:a.weapon?.key||a.weapon?.item_key
+  if(typeof weapon==='string'&&/^[a-z][a-z0-9_]{0,42}$/.test(weapon))o.weapon={key:weapon}
   if(Array.isArray(a.dice))o.dice=a.dice.filter(x=>flag(x)!=null||x===0||x===1).slice(0,24).map(Boolean)
   for(const k of ['targets','manuals'])if(a[k])o[k]=(Array.isArray(a[k])?a[k]:[a[k]]).map(x=>keyOf(x)||id(x)).filter(Boolean).slice(0,32)
-  if(a.hits)o.hits=list(a.hits).slice(0,48).map(h=>({
+  if(a.hits&&!a.timeout)o.hits=list(a.hits).slice(0,48).map(h=>({
     target:id(h.target||h.target_id),blocked:flag(h.blocked),pursuit:flag(h.pursuit),impact:num(h.impact),
-    intercepted:amounts(h.intercepted)
+    missed:flag(h.missed),evaded:flag(h.evaded),dodged:flag(h.dodged),hit:flag(h.hit),intercepted:amounts(h.intercepted)
   }))
   if(a.manual_gains)o.manual_gains=amounts(a.manual_gains)
   return o
@@ -78,6 +166,7 @@ const gains=['loot_stones','body_gained','qi_gained','injured_min','stamina_cost
 export function rewards(d){
   const labels=['灵石','炼体历练','修为','负伤','耗精','延寿','魔障']
   const out=[]
+  if(num(d.ground_stones)!=null)out.push('地上遗落 '+d.ground_stones+' 灵石')
   gains.forEach((k,i)=>{
     const n=num(d[k])
     if(n==null||n===0&&k!=='loot_stones')return
@@ -100,6 +189,7 @@ function eventTime(e,r){
 }
 function awardData(d,name){
   const o={}
+  if(num(d.ground_stones)!=null)o.ground_stones=d.ground_stones
   for(const k of gains)if(num(d[k])!=null)o[k]=d[k]
   let drops=d.drops?.length?d.drops:d.drop??d.loot_items??d.drops
   if(drops&&!Array.isArray(drops))drops=[drops]
@@ -116,24 +206,21 @@ function awardData(d,name){
 export function readCombat(e,self,name=()=>'',place=()=>''){
   if(!self||!e||e.anonymous||e.source==='chronicle')return
   const d={...e.ref,...(e.result?.data||e.result)}
-  const r=eventRound(d)||eventRound(e.ref)
-  const raw=list(r?.actions),own=raw.find(a=>keyOf(a)===self)
-  const personal=e.actor_id===self||e.target_id===self
-  const addressed=raw.some(a=>list(a.hits).some(h=>id(h.target)===self||Object.hasOwn(h.intercepted||{},self)))
-  if(!own&&!personal&&!addressed)return
-  const detail={...r,...r?.result,...r?.receipt,...own?.result,...own?.receipt,...d.result,...d.receipt,...d}
+  if(e.rejected||e.ok===false||e.result?.ok===false||d.ok===false||d.rejected===true)return
+  const r=receiptRound(e)
+  const raw=list(r?.actions),own=participant(raw,self)
+  const personal=[e.actor_id,e.target_id,d.actor_id,d.target_id,r?.actor_id].includes(self)||
+    [d.winner,d.loser,r?.winner,r?.loser].some(v=>(keyOf(v)||id(v))===self)
+  if(!own&&!personal&&!inExchange(e,self,r))return
+  const detail=perspective(e,r,self,d)
   const mode=text(own?.mode||detail.mode||e.body?.mode)
   if(!r){
     if(!/^(?:fight|hunt|combat|battle|spar|duel|beast_ambush)(?:$|_)/.test(e.path||e.kind))return
     if(e.failed&&flag(detail.won)==null||e.pending||d.pending||mode==='guard')return
-    if(flag(detail.won)==null&&!detail.winner&&!detail.loser&&!detail.finished&&!detail.drops?.length&&detail.loot_stones==null)return
+    const loot=detail.drops?.length||detail.drop||detail.loot_items?.length||detail.loot_stones!=null||detail.ground_stones!=null
+    if(flag(detail.won)==null&&!detail.winner&&!detail.loser&&!detail.finished&&!loot)return
   }
-  const perspective=!!own||e.actor_id===self
-  const direct=perspective&&!e.anonymous&&(e.actor_id===self||['observation','snapshot','action','practice'].includes(e.source))
-  const ownResult={...own?.result,...own?.receipt}
-  const personalData=direct||e.target_id===self&&e.visibility==='private'
-  const facts=awardData(personalData?detail:ownResult,name)
-  for(const k of ['winner','loser'])if(detail[k])facts[k]=keyOf(detail[k])||id(detail[k])
+  const facts=awardData(detail,name)
   if(mode)facts.mode=mode
   const combat=id(r?.combat_id)||id(r?.id)||id(d.combat_id)||id(d.combat?.id)||id(e.combat_id)
   const round=num(r?.round)??num(d.round)
@@ -145,7 +232,7 @@ export function readCombat(e,self,name=()=>'',place=()=>''){
   const learn=(k,s)=>{if(id(k)&&text(s)&&text(s)!==id(k))names.set(id(k),text(s))}
   for(const m of [...list(r?.members),...list(d.combat?.members),...raw]){
     learn(keyOf(m),m.name||m.beast_name||m.actor_name||name(keyOf(m)))
-    for(const h of list(m.hits))learn(h.target,h.target_name)
+    for(const h of list(m.hits))learn(h.target||h.target_id,h.target_name)
   }
   const beast=raw.find(isMonster)
   learn(keyOf(beast)||d.beast_id||e.target_id,d.beast_name||d.beast?.name||text(d.beast))
@@ -158,7 +245,8 @@ export function readCombat(e,self,name=()=>'',place=()=>''){
   const eventId=id(d.receipt_event_id)||id(e.id)
   if(!combat&&!eventId&&!at)return
   return {combat,round,at,zone,origin,site:text(place(zone)),eventId,names:[...names],facts,actions,
-    finished:r?.finished===true||d.finished===true,range:text(r?.range),mode,drill:!!(r?.drill||e.drill||e.source==='practice'),
+    finished:r?.finished===true||d.finished===true||detail.finished===true,range:text(r?.range),mode,drill:!!(r?.drill||e.drill||e.source==='practice'),
+    manyParticipants:manyParticipants(r,raw)||detail.manyParticipants===true,
     exact:!!timestamp(r?.at),enemy:id(e.target_id!==self?e.target_id:d.beast_id||e.actor_id!==self&&e.actor_id!=='system'&&e.actor_id)}
 }
 
@@ -182,7 +270,11 @@ export function nameFor(row,target,self,lookup=()=>'',fallback=''){
   return isMonster(a)?'妖兽':fallback||'对手'
 }
 export function hits(a,who){
-  return list(a.hits).flatMap(h=>[
+  if(a.timeout)return []
+  if(a.missed&&!a.hits?.length)return ['未中']
+  return list(a.hits).flatMap(h=>missedHit(h,a)?[
+    [missedHit(h,a),h.target?'→ '+who(h.target):''].filter(Boolean).join(' ')
+  ]:[
     [(h.pursuit?'追击':'')+(h.blocked===true?'被格挡':h.blocked===false?'破防':'交击'),h.target?'→ '+who(h.target):'',
       h.impact!=null?'冲击 '+pct(h.impact):''].filter(Boolean).join(' '),
     ...Object.entries(h.intercepted||{}).map(([k,v])=>who(k)+' 代挡 '+pct(v))
@@ -227,20 +319,13 @@ export function mergeRounds(rows,add){
     const source=next.origin&&!old.origin||!old.zone?next:old
     // A sparse snapshot can precede a detailed stream message. Keep
     // additional strikes and information regardless of delivery order.
-    const actions=best.actions.map(a=>{
-      if(!a.id)return a
-      const b=(best===old?next:old).actions.find(v=>v.id===a.id)
-      if(!b)return a
-      const enriched={...b,...a}
-      for(const k of ['dice','hits','manuals','targets'])if((b[k]?.length||0)>(a[k]?.length||0))enriched[k]=b[k]
-      return enriched
-    })
+    const actions=completeActions(best.actions,(best===old?next:old).actions)
     const facts={...old.facts,...next.facts}
     if(old.facts.drops?.length&&!next.facts.drops?.length)facts.drops=old.facts.drops
     out[pos]={...best,names,combat:old.combat||next.combat,round:old.round??next.round,
       mode:old.mode||next.mode,finished:old.finished||next.finished,site:source.site||(old.zone===next.zone?next.site:''),zone:source.zone,origin:source.origin,
       exact:old.exact||next.exact,at:(!old.exact&&next.exact?next.at:old.at)||next.at,
-      actions,facts,enemy:old.enemy||next.enemy}
+      actions,facts,manyParticipants:old.manyParticipants||next.manyParticipants,enemy:old.enemy||next.enemy}
   }
   return out.sort((a,b)=>b.at-a.at||(b.round||0)-(a.round||0)).slice(0,240)
 }
@@ -259,8 +344,8 @@ export function groupBattles(rows){
   return result
 }
 export function playback(row,self){
-  return {id:row.eventId||row.at,actor_id:self,kind:'combat_round',title:'第 '+row.round+' 回合',path:'fight',
+  return {id:row.eventId||row.at,actor_id:self,kind:'combat_round',title:row.round!=null?'第 '+row.round+' 回合':'交锋回执',path:'fight',
     summary:shortReport(row,self),source:'observation',zone_id:row.zone,recordedPlace:row.site,at:clock(row.at),
     result:{...row.facts,combat_id:row.combat,round_report:{id:row.combat,round:row.round,finished:row.finished,
-      range:row.range,drill:row.drill,actions:row.actions,members:row.names.map(([id,name])=>({id,name}))}}}
+      range:row.range,drill:row.drill,manyParticipants:!!row.manyParticipants,actions:row.actions,members:row.names.map(([id,name])=>({id,name}))}}}
 }

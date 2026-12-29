@@ -1,7 +1,13 @@
 // Shared by the action desk, the incident rail and the animated stage.
 // A transport success may carry a failed experiment or a lost round.
 export const burst=d=>!!(d?.furnace_blast||d?.furnace_exploded||d?.exploded||d?.explosion===true||d?.blast===true||d?.misfire)
-export const unsuccessful=d=>!!(d?.failed||d?.botched||d?.interrupted||d?.busted||d?.trial_interrupted||
+export const inProgress=d=>!!(d?.pending||d?.forming||d?.gathering||d?.under_construction)
+// An unfinished contract or building can legitimately send settled:false
+// or built:false. A refusal or failed attempt, on the other hand, is final.
+export const refused=r=>!!r&&(r.ok===false||r.rejected===true||r.dud===true||
+  !inProgress(r)&&(r.placed===false||r.deployed===false||r.refueled===false||r.given===false||
+  r.received===false||r.delivered===false||r.transferred===false||r.settled===false||r.bought===false||r.sold===false||r.built===false))
+export const unsuccessful=d=>!!(refused(d)||d?.failed||d?.botched||d?.interrupted||d?.busted||d?.trial_interrupted||
   d?.succeeded===false||d?.success===false||d?.breakthrough===false||d?.won===false||d?.escaped===false||burst(d))
 const defined=(d,k)=>Object.hasOwn(d,k)
 const qualities={normal:'普通',common:'普通',fine:'优良',good:'良品',great:'上品',junk:'劣品',masterwork:'杰作',poor:'粗制',rare:'珍稀',epic:'史诗',legendary:'传说',perfect:'完美',excellent:'上品'}
@@ -10,6 +16,20 @@ const validKey=k=>typeof k==='string'&&/^[a-z_]{1,26}$/.test(k)
 export const gradeName=k=>validKey(k)&&defined(qualities,k)?qualities[k]:''
 const real=Number.isFinite
 const delta=n=>(n>0?'+':'')+n
+// qty describes the whole harvest. Only a single, completed main stack
+// can inherit it. The qty on an inventory item is never a harvest count.
+export function harvestStacks(d={}){
+  if(d.empty||d.cancelled||inProgress(d))return []
+  const stopped=unsuccessful(d)
+  const output=[]
+  for(const item of [d.item,d.plain_item]){
+    if(!item)continue
+    const n=real(item.gained_qty)?item.gained_qty:d.plain_item?undefined:
+      real(d.gained_qty)?d.gained_qty:!stopped&&real(d.qty)?d.qty:undefined
+    if(n>0||n==null&&!stopped)output.push({item,qty:n})
+  }
+  return output
+}
 export function workFacts(path,d={}){
   const info=[]
   const row=(k,v)=>{if(v!==''&&v!=null)info.push([k,String(v)])}

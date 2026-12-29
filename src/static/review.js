@@ -1,14 +1,24 @@
 // Scrubbing a reconstruction never moves the live camera or resubmits a game action.
 import {S,h,btn,icon,on,emit,stamp,where,toast,limit,clamp} from './core.js'
+import {receiptRound,inExchange} from './eventLedger.js'
+import {ReviewNotes} from './theatreReview.js'
 import {takeMovie} from './scene.js'
 import * as audio from './audio.js'
 import {sourceName,journalTitle} from './witness.js'
 import {sevenScenes,takeSample} from './showcase.js'
+import {paceOptions} from './lensSettings.js'
 
-const glass=h('dialog','memory-film')
+const glass=h('dialog','memory-film film-view')
 glass.setAttribute('aria-label','剧场复看')
 document.body.append(glass)
-const end=btn('icon-btn','退出复看',()=>finish(),icon('close'))
+const end=btn('icon-btn','退出复看',()=>finish('',true),icon('close'))
+const book=btn('film-return','回到战报',()=>{
+  if(book.hidden||!glass.open)return
+  finish();emit('battleBook')
+},'回战报',h('kbd','','W'))
+book.hidden=true
+book.title='回到战报 · W'
+book.setAttribute('aria-keyshortcuts','W')
 const theater=h('canvas','memory-scene')
 const title=h('b'),meta=h('small'),detail=h('p'),caption=h('div','memory-caption',title,meta,detail)
 const progress=h('input','memory-progress')
@@ -18,6 +28,10 @@ const timecode=h('span','memory-time'),busy=h('span','memory-busy','正在布景
 const prior=btn('chip','上一幕',()=>switchShot(-1),'上一幕')
 const next=btn('chip','下一幕',()=>switchShot(1),'下一幕')
 const toggle=btn('chip','暂停或播放',()=>{running?pause():resume()},'播放')
+for(const [button,key,word] of [[prior,'PageUp','Page Up'],[next,'PageDown','Page Down'],[toggle,'Space','空格']]){
+  button.setAttribute('aria-keyshortcuts',key)
+  button.title+=' · '+word
+}
 const rate=btn('chip','播放速度',()=>{
   const moving=running
   pause()
@@ -25,26 +39,146 @@ const rate=btn('chip','播放速度',()=>{
   rate.textContent=speed+'×'
   if(moving)resume()
 },'1×')
-const clean=btn('chip','收起画面文字',()=>{caption.hidden=!caption.hidden;clean.textContent=caption.hidden?'显字':'净画'},'净画')
+const clean=btn('chip','收起画面文字',()=>{
+  caption.hidden=!caption.hidden
+  clean.textContent=caption.hidden?'显字':'净画'
+  clean.setAttribute('aria-pressed',String(caption.hidden))
+  notes.show(!caption.hidden,cursor)
+  fitControls()
+},'净画')
 const volume=btn('chip memory-audio','音景',()=>audio.toggleSound())
 volume.setAttribute('aria-keyshortcuts','V')
+const cameraLabel=h('span','','第一视角')
+const camera=btn('chip film-camera','第一视角',changeCamera,cameraLabel,h('kbd','','F'))
+camera.hidden=true
+camera.setAttribute('aria-keyshortcuts','F')
 const prevFrame=btn('chip','上一帧',()=>stepFrame(-1),'−1 帧')
 const nextFrame=btn('chip','下一帧',()=>stepFrame(1),'+1 帧')
+prevFrame.title='上一帧 · ←　Shift + ← 后退半秒'
+nextFrame.title='下一帧 · →　Shift + → 前进半秒'
 const picker=h('select','film-jump')
 picker.setAttribute('aria-label','选择观摩场景')
 picker.hidden=true
 picker.addEventListener('change',()=>{
   const at=picker.selectedIndex-1
   picker.selectedIndex=0
-  toggle.focus({preventScroll:true})
+  glass.focus({preventScroll:true})
   if(sample&&at>=0)show(at)
 })
-const bar=h('div','memory-controls',h('div','film-scrub',prevFrame,progress,nextFrame),
-  h('div','memory-row',timecode,prior,toggle,next,rate,clean,volume))
-glass.append(theater,caption,end,picker,busy,bar)
+const rail=h('div','film-track',progress)
+const shortcuts=h('span','film-shortcuts','空格 暂停　↑↓ 逐招　←→ 逐帧')
+const bar=h('div','memory-controls',h('div','film-scrub',prevFrame,rail,nextFrame),
+  h('div','memory-row',timecode,camera,shortcuts,prior,toggle,next,rate,clean,volume))
+glass.append(theater,caption,end,picker,book,busy,bar)
+const notes=new ReviewNotes(glass,rail,bar,t=>{
+  if(progress.disabled||!scene)return
+  pause();draw(t)
+})
+progress.title='拖动时间轴，或点上方菱标定格动作。方向键上下可逐招查看。'
+progress.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight')
 const c=theater.getContext('2d',{alpha:false})
+const framing={floorRatio:0}
 let job=0,scene,buffer,raf,index,speed=1,origin=0,cursor=0,queue=[],running=false,silence,cycle
-let rendering,unfocused=false,sample=false
+let rendering,unfocused=false,sample=false,wantsFirst=false
+let fitTimer,fitting
+let pointerButton,returnKey
+const origins=new WeakMap()
+function filmSize(){
+  const vertical=innerHeight>innerWidth*1.13
+  const width=vertical?720:innerWidth>=1150?1280:960
+  return {width,height:vertical?1152:width*9/16,readings:true,first:wantsFirst}
+}
+// An unsupported shot shows the wide view without changing the preference
+// for later shots. A rotation can finish decoding after another F press.
+function applyCamera(take){
+  if(take.canFirst&&take.first!==wantsFirst)take.setFirst(wantsFirst)
+}
+// object-fit: contain leaves variable letterboxing. Reserve only the
+// part of the film actually covered by the controls, in film coordinates.
+function floorRatio(frame=theater){
+  if(!glass.open||bar.hidden)return 0
+  const box=theater.getBoundingClientRect(),controls=bar.getBoundingClientRect()
+  const height=Math.min(box.height,box.width*frame.height/frame.width)
+  // The sleeve enters from the lower right. On wide screens the centered
+  // controls end before the arm, so the real bottom edge stays visible.
+  const width=height*frame.width/frame.height
+  if(controls.right<box.left+box.width/2+width*.32)return 0
+  const bottom=box.top+(box.height+height)/2
+  return controls.height&&height?clamp((bottom-controls.top)/height,0,.45):0
+}
+function fitControls(){
+  if(!glass.open||!scene)return
+  const ratio=floorRatio()
+  if(ratio===framing.floorRatio)return
+  framing.floorRatio=ratio
+  if(scene.first&&!running)scene.draw(c,cursor,framing)
+}
+new ResizeObserver(fitControls).observe(bar)
+function presentCamera(){
+  const old=document.activeElement
+  camera.hidden=!scene.canFirst
+  camera.disabled=!scene.canFirst
+  const label=scene.first?'回到全景':'第一视角'
+  cameraLabel.textContent=label
+  camera.setAttribute('aria-label',label)
+  camera.title=label+' · F'
+  const focused=[...notes.keys.children].indexOf(old)
+  notes.mount(scene,theater,caption.hidden)
+  framing.floorRatio=floorRatio()
+  notes.paint(cursor)
+  if(focused>=0){
+    const next=notes.keys.children[focused]||glass
+    next.focus({preventScroll:true})
+    if(pointerButton===old)pointerButton=next
+  }else if(old===camera&&camera.hidden)glass.focus({preventScroll:true})
+}
+function changeCamera(){
+  if(!glass.open||!scene?.canFirst)return
+  wantsFirst=!scene.first
+  applyCamera(scene)
+  presentCamera()
+  // Keep the playing audio source and its clock on this same take.
+  draw(cursor)
+}
+function scheduleFit(){
+  clearTimeout(fitTimer)
+  if(glass.open&&scene&&scene!==fitting&&theater.width!==filmSize().width)
+    fitTimer=setTimeout(refit,110)
+}
+// Rebuild only the picture. The playhead, animation clock and audio continue
+// to belong to the same shot, including when the user scrubs during a turn.
+async function refit(){
+  const previous=scene,token=job,frame=filmSize()
+  if(!glass.open||!previous||frame.width===theater.width)return
+  fitting=previous
+  const next=document.createElement('canvas')
+  let take
+  try{
+    take=await (sample?takeSample:takeMovie)(queue[index],frame)
+    if(token!==job||scene!==previous||!glass.open||frame.width!==filmSize().width){
+      take.dispose();return
+    }
+    applyCamera(take)
+    next.width=frame.width;next.height=frame.height
+    take.draw(next.getContext('2d',{alpha:false}),cursor,{floorRatio:floorRatio(next)})
+  }catch{
+    // A failed image decode must not interrupt a working replay.
+    take?.dispose()
+    return
+  }finally{
+    if(fitting===previous){
+      fitting=null
+      if(frame.width!==filmSize().width)scheduleFit()
+    }
+  }
+  // Keep the current frame on screen until its replacement is complete.
+  theater.width=frame.width;theater.height=frame.height
+  c.drawImage(next,0,0)
+  next.width=next.height=1
+  scene=take
+  previous.dispose()
+  presentCamera()
+}
 function volumeIcon(){
   volume.title=(audio.sound.enabled?'关闭音景':'开启音景')+' · V'
   volume.setAttribute('aria-pressed',String(audio.sound.enabled))
@@ -53,7 +187,7 @@ function volumeIcon(){
 function soundtrack(){
   if(!scene||!audio.sound.enabled||buffer)return
   const token=job
-  rendering??=audio.renderMovieSound({event:queue[index],soundSetting:scene.soundSetting,cues:scene.cues,durationMs:scene.durationMs})
+  rendering??=audio.renderMovieSound({event:queue[index],soundSetting:scene.soundSetting,cues:scene.monitorCues||scene.cues,durationMs:scene.durationMs})
     .then(track=>{if(token===job)buffer=track})
     .catch(()=>{})
     .finally(()=>{if(token===job)rendering=null})
@@ -78,7 +212,8 @@ const seconds=ms=>(ms/1000).toFixed(1)
 function draw(t){
   if(!scene)return
   cursor=clamp(t,0,scene.durationMs)
-  scene.draw(c,cursor)
+  scene.draw(c,cursor,framing)
+  notes.paint(cursor)
   progress.value=String(Math.round(cursor))
   timecode.textContent=seconds(cursor)+' / '+seconds(scene.durationMs)+'s'
 }
@@ -108,47 +243,73 @@ function tick(now){
   if(index+1<queue.length)cycle=setTimeout(()=>switchShot(1),350)
 }
 function clear(){
-  ++job;pause()
+  clearTimeout(fitTimer);fitting=null
+  camera.disabled=true
+  ++job;pause();notes.reset()
+  progress.value='0';progress.removeAttribute('max')
+  timecode.textContent=''
   scene?.dispose();scene=buffer=rendering=null
 }
-function finish(message=''){
+let pendingThreat=null
+function finish(message='',restore=false){
   if(!glass.open)return
+  pendingThreat=null
   glass.close();clear();queue=[]
   S.reviewing=false;sample=false;picker.hidden=true;picker.replaceChildren()
-  glass.classList.remove('film-sample','film-opening')
+  book.hidden=camera.hidden=true;pointerButton=null;wantsFirst=false
+  glass.classList.remove('film-sample','film-book','film-opening')
   theater.width=theater.height=1
   title.textContent=detail.textContent=meta.textContent=''
+  // A live event may have rebuilt the history list while the film was
+  // open. Restore the same launch button, never a newly focused input.
+  if(restore&&returnKey!=null&&S.panel==='events'&&(document.activeElement===document.body||glass.contains(document.activeElement))){
+    const target=[...document.querySelectorAll('#shelf .memory-jump,#shelf .memory-tools button')]
+      .find(b=>origins.get(b)===returnKey&&!b.hidden&&!b.disabled)
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'nearest'})
+  }
+  // The battle book removes its launch button. Chromium can leave focus
+  // on the closed dialog until the next paint, eating an immediate W.
+  if(glass.contains(document.activeElement))document.activeElement.blur()
+  returnKey=null
   if(message)toast(message)
 }
 async function show(n){
   if(n<0||n>=queue.length)return
   clear();index=n;cursor=0;unfocused=false
   const token=job,e=queue[n]
-  const vertical=innerHeight>innerWidth*1.13
-  const width=vertical?720:innerWidth>=1150?1280:960,height=vertical?1152:width*9/16
+  const frame=filmSize(),{width,height}=frame
   const count=(n+1)+' / '+queue.length+'　'
   if(sample){
     title.textContent=count+e.title
     meta.textContent='离线示例 · '+e.place
-    detail.textContent=n===0?'轻点画面暂停，点音符切换原声。':n+1===queue.length?'想亲自出招？退出后试试三回合斗法演练。':''
+    detail.textContent=n===0?'点画面暂停，点 ◇ 定格':n+1===queue.length?'想亲自出招？退出后试试三回合斗法演练。':''
   }else{
-    title.textContent='回看  '+count+limit(journalTitle(e)||e.summary||e.kind,25)
-    detail.textContent=e.summary&&e.summary!==journalTitle(e)?limit(e.summary,110):''
+    const name=journalTitle(e),summary=typeof e.summary==='string'?e.summary.trim():''
+    const fight=receiptRound(e)
+    const header=fight?'斗法'+(Number.isInteger(fight.round)?' · 第 '+fight.round+' 轮':''):name||summary||e.kind
+    title.textContent=book.hidden?'回看  '+count+limit(header,25):
+      (queue.length>1?(n+1)+'/'+queue.length+'　':'')+header
+    detail.textContent=!fight&&name&&summary&&summary!==name?
+      limit(summary.startsWith(name+' · ')?summary.slice(name.length+3):summary,58):''
     meta.textContent=[stamp(e.created_at||e.at),e.recordedPlace||(e.zone_id?where(e.zone_id):'地点未载'),sourceName(e)].filter(Boolean).join(' · ')
   }
   busy.hidden=false;busy.textContent='正在布景…'
   progress.disabled=toggle.disabled=prevFrame.disabled=nextFrame.disabled=true
-  timecode.textContent='';progress.value=0
   prior.disabled=n===0;next.disabled=n+1===queue.length
+  if(document.activeElement===document.body||document.activeElement?.disabled)glass.focus({preventScroll:true})
   try{
-    const loaded=await (sample?takeSample:takeMovie)(e,{width,height})
+    const loaded=await (sample?takeSample:takeMovie)(e,frame)
     if(token!==job){loaded.dispose();return}
-    scene=loaded;progress.max=String(Math.ceil(scene.durationMs))
+    scene=loaded;applyCamera(scene)
+    progress.max=String(Math.ceil(scene.durationMs))
     // Keep the last frame through loading. Resizing a canvas clears it,
     // so resize and paint together, before the browser can composite it.
     if(theater.width!==width)theater.width=width
     if(theater.height!==height)theater.height=height
+    presentCamera()
     draw(0)
+    scheduleFit()
     glass.classList.remove('film-opening')
     await soundtrack()
     if(token!==job)return
@@ -159,19 +320,23 @@ async function show(n){
   }catch{
     if(token!==job)return
     clear()
+    camera.hidden=true
     busy.hidden=false
     busy.textContent='这条记录暂不能演绎，可以翻到下一幕。'
   }
 }
 function switchShot(delta){show(index+delta)}
 const battleOf=d=>d?.combat||d?.beast_ambush?.combat||d?.me?.combat
-function start(list,offline=false){
+function start(list,offline=false,source){
   if(!list.length||glass.open)return
   const battle=battleOf(S.d)
   if(offline&&S.playing&&!S.demo&&battle)return toast('正在交锋，结束后再来观摩。')
   if(battle&&!S.demo&&!battle.submitted&&S.playing)return toast('斗法正在等你出招，结算后再回看。')
   queue=list.slice()
   sample=offline
+  returnKey=origins.get(source)
+  book.hidden=sample||!document.body.classList.contains('clash-reading')
+  glass.classList.toggle('film-book',!book.hidden)
   picker.hidden=!sample
   glass.classList.toggle('film-sample',sample)
   if(sample){
@@ -181,37 +346,82 @@ function start(list,offline=false){
   }
   S.reviewing=true
   volumeIcon()
-  caption.hidden=false;clean.textContent='净画';speed=1;rate.textContent='1×'
+  caption.hidden=false;clean.textContent='净画';clean.setAttribute('aria-pressed','false')
+  speed=1;rate.textContent='1×'
   glass.classList.add('film-opening')
   glass.showModal()
+  // Space should initially pause playback, not activate the close button.
+  glass.focus({preventScroll:true})
   show(0)
 }
 on('showcase',()=>start(sevenScenes(),true))
 on('roundReview',list=>start(list))
 theater.addEventListener('click',()=>{if(!toggle.disabled)toggle.click()})
 progress.addEventListener('input',()=>{pause();draw(+progress.value)})
-glass.addEventListener('cancel',e=>{e.preventDefault();finish()})
+glass.addEventListener('cancel',e=>{e.preventDefault();finish('',true)})
+glass.addEventListener('pointerdown',e=>{
+  pointerButton=e.target.closest('button')
+  // Do not auto-advance and replace the options inside a native picker.
+  if(e.target===picker||e.target===notes.choose)pause()
+})
 glass.addEventListener('keydown',e=>{
+  if(!glass.open)return
   e.stopPropagation()
   if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return
-  if(e.target===picker)return
+  if(e.key==='Tab'||e.key==='Enter')pointerButton=null
+  if(e.target===picker||e.target===notes.choose){
+    if(e.key===' '||e.key==='Enter'||e.key.startsWith('Arrow'))pause()
+    return
+  }
+  if(e.target.isContentEditable||e.target!==progress&&e.target.matches('input,textarea,select'))return
+  if(e.key.toLowerCase()==='f'){
+    e.preventDefault()
+    if(!e.repeat&&!camera.hidden)camera.click()
+    return
+  }
+  if(e.key.toLowerCase()==='w'&&!book.hidden){
+    e.preventDefault()
+    if(!e.repeat)book.click()
+    return
+  }
+  if(e.key==='PageUp'||e.key==='PageDown'){
+    e.preventDefault()
+    if(!e.repeat)(e.key==='PageUp'?prior:next).click()
+    return
+  }
   if(e.key.toLowerCase()==='v'){
     e.preventDefault()
     if(!e.repeat)volume.click()
     return
   }
-  if(e.key===' '&&e.target!==volume){e.preventDefault();if(!toggle.disabled)toggle.click()}
+  // Space after a mouse click is playback. Space after Tab is the native
+  // button action, including mute, clean frame and return to the book.
+  if(e.key===' '&&(!e.target.closest('button')||pointerButton===e.target)){
+    e.preventDefault();if(!e.repeat&&!toggle.disabled)toggle.click()
+  }
   if(!scene||progress.disabled)return
+  if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+    e.preventDefault();notes.nudge(e.key==='ArrowDown'?1:-1,cursor);return
+  }
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
     e.preventDefault();stepFrame(e.key==='ArrowLeft'?-1:1,e.shiftKey?500:1000/30)
   }
+})
+window.addEventListener('resize',()=>{
+  if(glass.open&&scene){fitControls();notes.paint(cursor);scheduleFit()}
 })
 function loseFocus(){
   if(!glass.open)return
   unfocused=true;pause()
 }
 window.addEventListener('blur',loseFocus)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)loseFocus()})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){loseFocus();return}
+  if(!pendingThreat)return
+  const event=pendingThreat
+  pendingThreat=null
+  threat(event)
+})
 for(const key of ['reset','pilot','moved','gallery','roles','play'])on(key,()=>finish())
 on('me',({previous}={})=>{
   if(!glass.open||S.demo)return
@@ -219,22 +429,55 @@ on('me',({previous}={})=>{
   if(battle&&(sample&&S.playing||!prior||prior.id!==battle.id||prior.round!==battle.round))
     finish('交锋有新动向，已回到实景。')
 })
-function threat(e){
-  if(!glass.open||S.demo||!S.me.id||!e)return
-  if((e.actor_id===S.me.id||e.target_id===S.me.id||e.visibility==='private')&&
-    (battleOf(e.result)||/ambush|attack|rob|assault|combat|battle|death|fight|siege|^pk_|pounce|raid|^(array|trap)_triggered/.test(e.kind)))
-    finish('有新的交锋，已回到实景。')
+function supplement(e){
+  // A richer receipt for a round in this film updates the battle book,
+  // not the playhead. Never silence an ambush or the next live round.
+  const report=receiptRound(e),d=e.result?.data||e.result
+  if(!report?.actions?.length||report.round==null||d?.beast_ambush||battleOf(d)&&!report.finished)return false
+  const fight=report.combat_id||report.id||d?.combat_id||e.ref?.combat_id
+  return queue.some(entry=>{
+    const old=receiptRound(entry)
+    if(!old?.actions?.length||old.round!==report.round)return false
+    const origin=old.combat_id||old.id||entry.result?.combat_id||entry.ref?.combat_id
+    if(fight&&origin)return fight===origin
+    return !!e.id&&entry.id===e.id
+  })
 }
+function threat(e){
+  if(!glass.open||S.demo||!S.me.id||!e||!sample&&supplement(e))return
+  if(inExchange(e,S.me.id)||(e.actor_id===S.me.id||e.target_id===S.me.id||e.visibility==='private')&&
+    (battleOf(e.result)||/ambush|attack|rob|assault|combat|battle|death|fight|siege|^pk_|pounce|raid|^(array|trap)_triggered/.test(e.kind))){
+    if(document.hidden)pendingThreat=e
+    else finish('有新的交锋，已回到实景。')
+  }
+}
+// A hidden tab receives live rows in its book, but no stage animations.
+// On return, surface a fresh attack once without playing old shots.
+on('battleData',({events,live})=>{
+  if(glass.open&&document.hidden&&live)for(const e of events)threat(e)
+})
 on('event',threat)
 on('eventDetail',threat)
 export function reviewTools(){
-  const mine=btn('chip','连看最近六幕亲历',()=>start(selected.filter(e=>S.me.id&&(e.actor_id===S.me.id||e.target_id===S.me.id)).slice(0,6).reverse()),'亲历连看')
-  const recent=btn('chip','按发生顺序连看当前筛选下的最近六幕',()=>start(selected.slice(0,6).reverse()),'连看最近六幕')
+  const mine=btn('chip','连看最近六幕亲历',()=>start(selected.filter(e=>S.me.id&&(e.actor_id===S.me.id||e.target_id===S.me.id)).slice(0,6).reverse(),false,mine),'亲历连看')
+  const recent=btn('chip','按发生顺序连看当前筛选下的最近六幕',()=>start(selected.slice(0,6).reverse(),false,recent),'连看最近六幕')
+  const demo=btn('chip','观摩七幕 · 离线演练',()=>start(sevenScenes(),true,demo),'观摩七幕')
+  for(const b of [mine,recent,demo])origins.set(b,b.getAttribute('aria-label'))
+  const pace=paceOptions('现场节奏')
+  pace.classList.add('film-pace')
+  const hint=h('small','film-hint')
+  const keys=matchMedia('(pointer:coarse)').matches?'轻触暂停，点 ◇ 定格。':'空格暂停，↑↓ 逐招，←→ 逐帧。'
   let selected=[]
-  return {bar:h('div','memory-tools',mine,recent,h('small','','可拖动进度，左右键逐帧，空格暂停。')),update(list){
+  return {bar:h('div','memory-tools',mine,demo,recent,hint,pace),update(list){
     selected=list
+    hint.textContent=(list.length?'点记录右侧「慢看」，':'点「观摩七幕」试演，')+keys
     recent.disabled=!list.length
     mine.hidden=!S.me.id||!list.some(e=>e.actor_id===S.me.id||e.target_id===S.me.id)
+    demo.hidden=!mine.hidden
   }}
 }
-export const reviewButton=e=>btn('memory-jump','慢看这段记录',()=>start([e]),icon('eye',14),h('span','','慢看'))
+export function reviewButton(e){
+  const button=btn('memory-jump','慢看这段记录',()=>start([e],false,button),icon('eye',14),h('span','','慢看'))
+  origins.set(button,e.id==null?e:'event/'+e.id)
+  return button
+}

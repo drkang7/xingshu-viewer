@@ -14,6 +14,7 @@ import threading
 import time
 from bonds import Archive
 from manual import Manual
+from streamframes import FrameWindow, conceal, frames
 from urllib import error, parse, request
 
 BASE = Path(__file__).resolve().parent
@@ -187,33 +188,6 @@ def native_recipients(version):
     # v0.9 supplies outgoing/to_id in the message envelope itself.
     match = re.match(r"^v?(\d{1,4})\.(\d{1,4})(?:\D|$)", str(version or ""))
     return bool(match and tuple(map(int, match.groups())) >= (0, 9))
-
-
-def conceal(row, actor, *, event=False):
-    """Respect the game's unsigned channel on both snapshots and live frames."""
-    if not isinstance(row, dict) or not row.get("anonymous"):
-        return row
-    own = row.get("outgoing") is True or bool(actor and row.get("actor_id" if event else "from_id") == actor)
-    if own:
-        return row
-    # Preserve only the text of the unsigned contribution and its public evidence.
-    keep = ("id", "at", "channel", "anonymous", "cited_evidence")
-    if event:
-        keep += ("kind", "visibility", "zone_id", "target_id")
-    out = {k:row[k] for k in keep if k in row}
-    if event:
-        ref = row.get("ref")
-        if isinstance(ref, dict):
-            out["ref"] = {k:ref[k] for k in ("message_id","evidence_id") if k in ref}
-        out["summary"] = "匿影传音"
-    else:
-        out["from_name"] = "匿影来信"
-    raw = row.get("ugc")
-    if isinstance(raw, dict):
-        out["ugc"] = {k:raw[k] for k in ("text","fenced","untrusted_ugc","field") if k in raw}
-    elif isinstance(raw, str):
-        out["ugc"] = raw
-    return out
 
 
 class Relay:
@@ -408,6 +382,7 @@ class Stream:
         self.clients = set()
         self.recent = deque(maxlen=120)
         self.direct = OrderedDict()
+        self.window = FrameWindow()
         self.cold, self.cutoff, self.realign = False, -1, False
         self.wanted = threading.Event()
         self.stopping = threading.Event()
@@ -504,18 +479,33 @@ class Stream:
             rows.append(row)
         return {**result, "data": {**data, "messages": rows}}
 
-    def consume(self, line):
+    def consume(self, line, name='', serial=None):
         if not line.startswith(b"data:"):
             return
-        ev = self.relay.creds.clean(json.loads(line[5:]))
-        if not isinstance(ev, dict):
+        frame = self.window.accept(name, serial, self.relay.creds.clean(json.loads(line[5:])), self.relay.creds.actor)
+        if not frame:
             return
-        if "world_epoch" in ev:
+        name, seq, ev, first = frame
+        if name == "hello" and ev.get("actor_id") and ev["actor_id"] != self.relay.creds.actor:
+            # Do not process any later frames from a mismatched subscription.
+            self.realign = True
+            return
+        if name == "cursor":
+            self.cursor = max(self.cursor, ev["scanned_id"])
+            return
+        notice = name in ("dm", "combat")
+        if notice:
+            if first:
+                self.send("refresh", {"channel": "dm" if name == "dm" else "me"})
+            if not ev.get("kind"):
+                return
+        if name == "hello" and "world_epoch" in ev:
             epoch = ev.get("world_epoch")
             if self.epoch and epoch != self.epoch:
                 with self.guard:
                     self.recent.clear()
                     self.direct.clear()
+                    self.window.seen.clear()
                 with self.relay.cache.guard:
                     self.relay.cache.data.clear()
                 self.cursor, self.cutoff, self.cold = -1, -1, not native_recipients(ev.get("version"))
@@ -524,6 +514,8 @@ class Stream:
             if self.relay.bonds:
                 self.relay.bonds.scoped(epoch)
             head = int(ev.get("latest_id", -1))
+            if type(ev.get("resume_id")) is int and not self.cold:
+                self.cursor = ev["resume_id"]
             if self.cold and native_recipients(self.version):
                 self.cold = False
                 self.cursor = head
@@ -536,18 +528,21 @@ class Stream:
                     self.realign = True
             elif self.cursor < 0:
                 self.cursor = head
+            self.window.resume(self.cursor)
             self.send("status", self.status())
-        elif ev.get("kind") and int(ev.get("id", -1)) > self.cursor:
-            self.cursor = int(ev["id"])
-            if ev.get("anonymous"):
-                ev = conceal(ev, self.relay.creds.actor, event=True)
+        elif ev.get("kind"):
+            event_id = int(ev.get("id", -1))
+            if event_id < 0:
+                return
+            if name == "world":
+                self.cursor = max(self.cursor, seq)
             self.index_direct(ev)
             if self.relay.bonds:
                 try:
                     self.relay.bonds.event(self.epoch, ev)
                 except Exception:
                     self.relay.bonds.error = True
-            if self.cursor > self.cutoff:
+            if notice or seq > self.cutoff:
                 self.send("world_event", ev)
 
     def run(self):
@@ -563,12 +558,13 @@ class Stream:
                 with self.relay.open(req, timeout=70) as upstream:
                     self.connected = True
                     self.send("status", self.status())
-                    while self.wanted.is_set() and not self.stopping.is_set():
-                        line = upstream.readline(512 * 1024)
-                        if not line or len(line) >= 512 * 1024:
+                    for name, serial, raw in frames(upstream):
+                        if not self.wanted.is_set() or self.stopping.is_set():
                             break
+                        if raw is None:
+                            continue
                         try:
-                            self.consume(line)
+                            self.consume(b"data:" + raw, name, serial)
                             if self.realign:
                                 break
                             delay = 3
@@ -655,6 +651,19 @@ class Handler(BaseHTTPRequestHandler):
         self.headers_for(code, mime, len(body), asset)
         if getattr(self, "command", None) != "HEAD":
             self.wfile.write(body)
+        # The refusal is already final. On Windows closing with an unread
+        # POST can reset the TCP connection before the client sees 403/405.
+        # Discard one small in-flight packet, never parse or forward it.
+        headers = getattr(self, "headers", None)
+        if code in (403, 405) and self.command == "POST" and headers is not None:
+            sizes = headers.get_all("Content-Length", [])
+            if ("Expect" not in headers and "Transfer-Encoding" not in headers
+                    and len(sizes) == 1 and re.fullmatch(r"[1-9][0-9]{0,3}", sizes[0])):
+                try:
+                    self.connection.settimeout(.06)
+                    self.rfile.read1(min(int(sizes[0]), 8192))
+                except OSError:
+                    pass
 
     def json_reply(self, code, obj):
         self.respond(code, "application/json; charset=utf-8", self.server.relay.creds.encode(obj))

@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {readFileSync} from 'node:fs'
-import {EventLedger,eventRound} from '../src/static/eventLedger.js'
-import {unsuccessful as isFailure,workFacts} from '../src/static/settlement.js'
+import {EventLedger,eventRound,receiptRound,inExchange} from '../src/static/eventLedger.js'
+import {unsuccessful as isFailure,inProgress,workFacts} from '../src/static/settlement.js'
 import {compose,CutQueue} from '../src/static/theatreEvents.js'
 const load=name=>readFileSync(new URL('../src/static/'+name+'.js',import.meta.url),'utf8')
   .replace(/^\s*import [^\n]+$/gm,'').replace(/^export /gm,'')
@@ -26,7 +26,7 @@ function rig(){
     close(){this.closed=true}
     deliver(obj){this.handlers.world_event({data:JSON.stringify(obj)})}
   }
-  const ctx=vm.createContext({S,EventLedger,eventRound,isFailure,workFacts,emit,on,EventSource,AbortController,
+  const ctx=vm.createContext({S,EventLedger,eventRound,receiptRound,inExchange,isFailure,inProgress,workFacts,emit,on,EventSource,AbortController,
     setInterval:noop,setTimeout:noop,clearTimeout:noop,document:{hidden:false,addEventListener:noop},
     fetch:()=>new Promise(()=>{}),h:node,btn:node,plain:String,limit:x=>x,parseTime:()=>0,identity:x=>x,
     indexManualArt:noop,stockChanges:()=>[],newHarvest:()=>false,here:()=>({}),

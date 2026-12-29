@@ -1,6 +1,7 @@
 // The 0.10.2612.2905 public rules name dominance and weapon shape.focus,
 // but do not specify a fixed packet layout for burst feedback. Read reported
 // values and official prose only. Do not estimate multipliers or dissipation.
+import {deskRound,rejectedOrder} from './playOutcome.js'
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v)
 const named=o=>typeof o?.name==='string'?o.name:o?.name_ugc?.text||o?.id
 const numeric=v=>typeof v==='number'&&Number.isFinite(v)||typeof v==='string'&&/^[+-]?\d+(\.\d+)?$/.test(v)
@@ -79,11 +80,13 @@ export function burstFacts(data){
 }
 
 // Separate the player's own round from an opponent's or another target's.
-export function ownBurstSources(data,id){
-  const result=[data]
-  const round=data.round_report||data.last_round||data.combat?.last_round
-  const own=byId(round?.actions,id)
-  if(round)result.push(round)
-  if(own)result.push(own)
+export function ownBurstSources(data,id,pending=false,path,command){
+  if(rejectedOrder(data))return []
+  const round=deskRound(data,pending,path,command)
+  if(!round&&(pending||data.pending||data.combat?.submitted))return []
+  const mine=o=>!o.actor_id||o.actor_id===id
+  const result=mine(data)&&(!round||mine(round)||data.actor_id===id)?[data]:[]
+  if(round&&round!==data&&mine(data)&&mine(round))result.push(round)
+  if(Array.isArray(round?.actions))for(const a of round.actions)if(a&&(a.id??a.actor_id)===id)result.push(a)
   return result
 }

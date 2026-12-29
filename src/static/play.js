@@ -2,6 +2,7 @@
 // is stored here. Only explicit clicks on a prepared command reach pilot.send.
 import {S,h,icon,pic,emit,on,limit,plain,toast,stamp,where,eventKind,kinds,select} from './core.js'
 import {play as replay} from './scene.js'
+import {deskRound} from './playOutcome.js'
 import {pilot} from './pilot.js'
 import {refresh as refreshView} from './data.js'
 import {
@@ -516,8 +517,8 @@ function result(c){
     box.append(chip)
     chip.focus({preventScroll:true})
   }else{
-    box.append(report(r,entry))
-    const rewatch=replayRound(r,entry.data?.round_report||entry.data?.last_round,'重演本轮')
+    box.append(report(r,entry,p.cmd?.body))
+    const rewatch=replayRound(r,deskRound(entry.data,entry.pending,entry.path,p.cmd?.body||{mode:entry.mode}),'重演本轮',entry.data)
     if(rewatch)box.append(rewatch)
     if(!entry.ok)box.append(quiet('刷新现况',c.refresh,'refresh'))
     else box.append(quiet('折起回执',()=>{p.compact=true;c.reload(false)},'hide'))

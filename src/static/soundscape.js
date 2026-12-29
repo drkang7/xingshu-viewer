@@ -4,6 +4,23 @@ import {soundScene,cueFor} from './soundScene.js'
 const files=new Set([...beds,...Object.values(samples).map(x=>x[0])])
 const number=(n,def=0)=>Number.isFinite(n)?n:def
 const bound=(x,a,b)=>Math.min(b,Math.max(a,x))
+// Trim only the measured lead-in on stage cues. The bundled Sound
+// takes contain up to 168 ms of room between a cut and the transient.
+// Keep the original bank boundaries for navigation and ambient audio.
+const trimMs={
+  sword:[64,70,81],hit:[24,12],shield:[1,23],miss:[48,48],claw:[18,27],
+  wind:[0,158],step:[26,22,11,24,9,35],metal:[9,15,12,9],pick:[9,12,4],
+  boards:[15,18,48],soil:[48,20,42],leaves:[138,0,58],harvestbell:[87],
+  bottle:[9],wood:[6,15,12],steelHit:[18,3],crash:[37],gustHit:[24],
+  frostHit:[18,0],flareHit:[36],bramble:[15],thunder:[35],coin:[24,9],
+  ink:[45,100],slip:[29,73],swoop:[20,99],gust:[170,43],flame:[117,14]
+}
+export function stageCut(cue,index,slice,event){
+  if(!event.staged||event.family==='letter'||event.family==='move')return slice
+  const leading=(trimMs[cue]?.[index]||0)*.001
+  const length=slice[1]-leading
+  return [slice[0]+leading,event.bow?Math.min(.369,length):length]
+}
 const footsteps=new Set(['step','soil','boards','shore'])
 const quiet=new Set([...footsteps,'select','page','paper','leaves','water','wood','close','slip','ink','sleeve','sip'])
 const power=new Set(['drum','crash','spirit','tremor','thunder','portal','claw','swoop','frostHit','steelHit','flareHit','surge'])
@@ -74,18 +91,37 @@ export class Soundscape {
     this.music=bus(ctx,1,this.gains.music)
     this.atmosphere=bus(ctx,1,this.gains.ambience)
     this.wet=ctx.createConvolver()
+    this.impulse=impulse
     this.wet.buffer=impulse
     this.wet.connect(this.gains.fx)
     this.room=bus(ctx,.12,this.wet)
     this.tracks=new Map()
-    this.voices=new Set()
+    this.voices=new Map()
     this.last=new Map()
     this.sequence=new Map()
     this.signature=''
   }
   enable(){
+    if(!this.wet.buffer)this.wet.buffer=this.impulse
     this.active=true
     if(this.settings.ui>0)this.library.load('jade')
+  }
+  stopVoices(stageOnly,delay){
+    const now=this.ctx.currentTime
+    for(const [source,{gain,staged}] of this.voices){
+      if(stageOnly&&!staged)continue
+      // A quick unmute can beat the master fade. Quiet each outgoing
+      // source independently so it cannot come back with the new scene.
+      if(delay>0)smooth(gain,0,now,.004)
+      source.stop(now+delay)
+      this.voices.delete(source)
+    }
+  }
+  cancelStage(){
+    // A pending decode belongs to the specific cue request, not its bank.
+    // Leave other users of that bank (room chatter, mail, UI) uninterrupted.
+    for(const [cue,request] of this.last)if(request.staged)this.last.delete(cue)
+    this.stopVoices(true,.026)
   }
   pause(delay=0){
     this.active=false
@@ -96,8 +132,10 @@ export class Soundscape {
     this.request=null
     this.last.clear()
     this.readUntil=0
-    for(const v of this.voices)v.stop(this.ctx.currentTime+delay)
-    this.voices.clear()
+    this.stopVoices(false,delay)
+    // A suspended context would otherwise replay the old reverberation
+    // on return. Only a global mute or hidden page clears the shared room.
+    this.wet.buffer=null
     this.signature=''
     const now=this.ctx.currentTime
     smooth(this.music.gain,1,now,.04)
@@ -106,6 +144,7 @@ export class Soundscape {
   level(key){
     if(Object.hasOwn(this.gains,key))
       smooth(this.gains[key].gain,this.settings[key],this.ctx.currentTime,.055)
+    if(key==='fx'&&!this.settings.fx)this.cancelStage()
     if(key==='ui'&&this.active&&this.settings.ui>0)this.library.load('jade')
   }
   follow(id,phase){
@@ -213,7 +252,7 @@ export class Soundscape {
   async play(value,channel='fx',clock){
     if(!this.active||!value||!hasSample(value.cue)||this.settings[channel]<=0)return
     const movie=clock!=null,now=movie?clock:performance.now(),epoch=this.epoch,ui=channel==='ui'
-    const since=k=>now-(this.last.get(k)??-Infinity)
+    const since=k=>now-(this.last.get(k)?.at??-Infinity)
     const doorway=value.cue==='step'&&['in','out'].includes(value.mode)&&since('gate')>1650
     const cue=doorway?'gate':cueFor(value,this.scene.ground)
     if(!hasSample(cue))return
@@ -222,17 +261,19 @@ export class Soundscape {
     if(since(cue)<gap||value.family==='letter'&&since('mail')<950||companion&&since('pet')<3100)return
     const gain=levelOf(value.gain)
     if(!gain)return
-    this.last.set(cue,now)
-    if(companion)this.last.set('pet',now)
+    const request={at:now,staged:!movie&&!!value.staged}
+    this.last.set(cue,request)
+    if(companion)this.last.set('pet',request)
     const [name,...slices]=samples[cue]
     const audio=await this.library.load(name)
     if(!audio||!this.active||epoch!==this.epoch||this.settings[channel]<=0)return
     // Never play a late burst after an inactive tab, slow first decode or missed frame.
-    if(!movie&&(performance.now()-now>(ui?420:265)||this.last.get(cue)!==now))return
+    if(!movie&&(performance.now()-now>(ui?420:265)||this.last.get(cue)!==request))return
     const n=this.sequence.get(cue)||0
     this.sequence.set(cue,(n+1)%slices.length)
-    const [offset,duration]=slices[n]
+    const [offset,duration]=stageCut(cue,n,slices[n],value)
     let rate=ui?1:.961+Math.random()*.078, volume=gain
+    if(value.bow)rate*=1.29
     if(footsteps.has(cue)){
       const softer=['snow','sand','earth'].includes(this.scene.ground)
       rate*=softer?.9:this.scene.ground==='wood'?1.07:1
@@ -256,7 +297,7 @@ export class Soundscape {
     }
     if(this.voices.size>=10&&quiet.has(cue))return
     if(this.voices.size>=12){
-      const first=this.voices.values().next().value
+      const first=this.voices.keys().next().value
       first.stop(time+.015)
       this.voices.delete(first)
     }
@@ -277,9 +318,9 @@ export class Soundscape {
     if(movie)this.ends.set(source,end)
     g.gain.setValueAtTime(0,time)
     g.gain.linearRampToValueAtTime(volume,time+.002)
-    g.gain.setValueAtTime(volume,end-.017)
+    g.gain.setValueAtTime(volume,end-(value.bow?.104:.017))
     g.gain.linearRampToValueAtTime(0,end)
-    this.voices.add(source)
+    this.voices.set(source,{gain:g.gain,staged:request.staged})
     source.onended=()=>{
       this.voices.delete(source)
       source.disconnect()

@@ -16,7 +16,7 @@ def rehearse(b,origin,out,all_clips=False,width=1280,height=720):
         (role or desk).get_by_role('button',name=title,exact=True).click()
     def wait(kind):
         p.locator('#playDesk[data-view='+kind+']').wait_for()
-    def save(key,photo=False,audio=True):
+    def save(key,photo=False,audio=True,first=False):
         dialog=p.locator('.reel-sheet[open]')
         dialog.wait_for(timeout=165000)
         if photo:
@@ -27,6 +27,7 @@ def rehearse(b,origin,out,all_clips=False,width=1280,height=720):
             assert width2>=min(width,640) and height2>=min(height,360),(width2,height2)
             label=dialog.locator('small').inner_text()
             assert ('游戏音景' if audio else '静音') in label,label
+            if first and '帧/秒' in label:assert '第一视角' in label,label
             print('metadata',label,flush=True)
         with p.expect_download() as down:
             dialog.locator('a[download]').click()
@@ -91,6 +92,9 @@ def rehearse(b,origin,out,all_clips=False,width=1280,height=720):
             shot(p,out,key+'-live',0)
             p.wait_for_timeout(3000)
             emit(p,'closeAll')
+            if i==1:
+                p.keyboard.press('f')
+                p.wait_for_function('qa.S.first')
             p.keyboard.press('r')
             p.wait_for_selector('#shelf[data-panel=events] .scene-take')
             shot(p,out,key+'-log',520)
@@ -98,7 +102,8 @@ def rehearse(b,origin,out,all_clips=False,width=1280,height=720):
             episode.wait_for()
             before=p.evaluate("qa.stages.length")
             episode.locator('.reel-action').click()
-            save(key)
+            save(key,first=i==1)
+            if i==1:p.keyboard.press('f')
             if p.evaluate("i=>qa.stages.slice(i).some(([replay])=>replay)",before):
                 print('Browser used realtime capture fallback.',flush=True)
             else:

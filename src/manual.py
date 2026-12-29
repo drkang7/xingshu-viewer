@@ -5,6 +5,7 @@ import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qsl, urlencode
 from urllib.request import Request
+from streamframes import FrameWindow, frames, number
 
 READ = frozenset("stream health snapshot look messages contracts chronicle account/wards".split())
 WRITE = frozenset(("look move train make use take give fight trade contract build join say messages/read "
@@ -23,7 +24,7 @@ def unique(pairs):
     return out
 
 
-def payload(data, secret, register=False):
+def scrub(data, secret, register=False):
     """Scrub nested receipts before returning them. Only registration issues new keys."""
     def clean(value, depth=0):
         if isinstance(value, dict):
@@ -41,7 +42,15 @@ def payload(data, secret, register=False):
         if isinstance(value, str):
             return BEARER.sub("•••", value.replace(secret, "•••") if secret else value)
         return value
-    return json.dumps(clean(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    return clean(data)
+
+
+def pack(data):
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+
+
+def payload(data, secret, register=False):
+    return pack(scrub(data, secret, register))
 
 
 class Manual:
@@ -136,18 +145,33 @@ class Manual:
                         return fail(reply.status if reply.status >= 400 else 502, "实时连接暂不可用。")
                     h.headers_for(200, "text/event-stream; charset=utf-8")
                     started = True
-                    while line := reply.readline(1048577):
-                        if len(line) > 1048576:
-                            break
+                    window = FrameWindow(number(params.get("since_id")))
+                    epoch = params.get("world_epoch")
+                    actor = ""
+                    for event, serial, raw in frames(reply):
                         h.server.last_use = time.monotonic()
-                        if line.startswith(b"data:"):
-                            value = json.loads(line[5:])
-                            line = b"data: " + payload(value, secret) + b"\n"
-                        elif line.strip() and not re.fullmatch(rb"(?:event: *[\w-]+|id: *[0-9]+|retry: *[0-9]+)\r?\n", line):
-                            line = b": live\n"
-                        h.wfile.write(line)
-                        if not line.strip():
-                            h.wfile.flush()
+                        frame = None
+                        if raw:
+                            try:
+                                frame = window.accept(event, serial, scrub(json.loads(raw), secret), actor)
+                            except (ValueError, TypeError, RecursionError):
+                                pass
+                        if not frame:
+                            h.wfile.write(b": live\n\n")
+                        else:
+                            event, _, value, _ = frame
+                            if event == "hello":
+                                actor = value.get("actor_id")
+                                if epoch != value.get("world_epoch"):
+                                    epoch = value.get("world_epoch")
+                                    window = FrameWindow()
+                                base = window.high if window.high >= 0 else number(value.get("latest_id"))
+                                window.resume(number(value.get("resume_id"), base))
+                            labels = b"event: " + event.encode() + b"\n"
+                            if serial:
+                                labels += b"id: " + serial.encode() + b"\n"
+                            h.wfile.write(labels + b"data: " + pack(value) + b"\n\n")
+                        h.wfile.flush()
                     return
                 data = reply.read(16777217)
                 if len(data) > 16777216:

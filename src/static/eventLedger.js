@@ -1,44 +1,229 @@
 // A world snapshot, a stream frame and an action receipt can arrive in
 // any order. Keep one history row, but only an actual live frame can
 // mark it played. All IDs live inside a single view and world epoch.
+import {inProgress} from './settlement.js'
+
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x)
 const id=x=>typeof x==='string'&&x||Number.isSafeInteger(x)&&String(x)||''
-export function eventRound(data){
+export function eventRound(data,pending=false){
   if(!object(data))return
-  // A submission can echo the PREVIOUS round while awaiting the next one.
-  const round=data.round_report||data.beast_ambush?.round_report||data.last_round||
-    (!data.pending&&!data.combat?.submitted&&data.combat?.last_round)
-  if(object(round))return round
+  if(object(data.data))return eventRound(data.data,pending||data.pending)
+  const direct=data.round_report||data.beast_ambush?.round_report
+  if(object(direct))return direct
   if(Array.isArray(data.actions)&&data.round!=null)return data
+  if(object(data.report)&&Array.isArray(data.report.actions))return data.report
+  // While awaiting a new round an acknowledgement often echoes the
+  // last completed one. It must never consume the fresh action's ID.
+  const combat=data.combat||data.me?.combat||data.beast_ambush?.combat
+  if(pending||data.pending||combat?.submitted)return
+  const previous=data.last_round||combat?.last_round
+  if(object(previous))return previous
+}
+// A rejected order may echo the current fight for context. Losing a
+// resolved fight, on the other hand, is still a real round to replay.
+export const rejectedOrder=d=>!!(d?.ok===false||d?.rejected===true||d?.error||
+  d?.failed&&d.reason&&!d.round_report&&typeof d.won!=='boolean')
+export function orderRound(d,pending=false,path,command){
+  if(rejectedOrder(d))return
+  // Ordinary commands can carry a copy of the player's last fight.
+  // An explicit round_report or ambush still belongs to the new action.
+  const explicit=eventRound(d,true)
+  if(explicit)return explicit
+  const old=eventRound(d,pending||inProgress(d))
+  if(!path||!old||d?.beast_ambush)return old
+  if(path==='fight'&&command?.mode!=='guard')return old
+  // In-battle use, escape and interception are real actions. A walk, a
+  // medicine dose or a new guard order may echo a wholly different fight.
+  if(path==='look'&&!command)return old
+  const matches=records(old.actions).some(a=>{
+    if(path==='move')return a.mode==='move'||a.mode==='escape'||a.escape!=null
+    if(path==='use')return a.mode==='use'&&(!a.item_id||!command?.item_id||a.item_id===command.item_id)
+    return path==='fight'&&a.mode==='guard'
+  })
+  return matches?old:undefined
+}
+export function receiptRound(e){
+  if(!e||e.rejected||e.ok===false||e.result?.ok===false)return
+  const data=e.result?.data||e.result
+  if(rejectedOrder(data))return
+  const waiting=e.pending||e.result?.pending||inProgress(data)
+  const path=typeof e.path==='string'?e.path.replace(/^\/?(?:api\/)?/,''):''
+  const round=orderRound(data,waiting,path,e.body)||orderRound(e.ref,waiting,path,e.body)
+  if(!round||round.manyParticipants!=null)return round
+  // A late observation may add a roster without an additional blow. Never
+  // import members from a different encounter echoed by the same response.
+  const party=data?.combat||data?.beast_ambush?.combat||e.ref?.combat
+  const fight=id(round.combat_id)||id(data?.combat_id)
+  if(!party?.members?.length||fight&&party.id&&id(party.id)!==fight)return round
+  return {...round,members:mergeMembers(round.members,party.members)}
+}
+// A server event can be addressed to the initiator while someone else in
+// the party took the hit or stepped in front of it. Only structured fields
+// establish participation. A name in the text is never enough.
+export function inExchange(e,self,r=receiptRound(e)){
+  if(!self||!e||e.anonymous||e.source==='chronicle'||!r)return false
+  const who=x=>object(x)?id(x.id)||id(x.actor_id):id(x)
+  return records(r.actions).some(a=>actor(a)===self||
+    (Array.isArray(a.targets)?a.targets:[a.targets]).some(k=>who(k)===self)||
+    records(a.hits).some(h=>target(h)===self||
+      object(h.intercepted)&&Object.hasOwn(h.intercepted,self)&&Number.isFinite(h.intercepted[self])))
 }
 function keys(e){
-  const aliases=['event/'+id(e.id)],d=e.result||{}
+  const aliases=['event/'+id(e.id)],d=e.result?.data||e.result||{}
   const receipt=id(d.receipt_event_id)
   if(receipt)aliases.push('event/'+receipt)
   const mail=id(e.ref?.message_id)||id(d.message_id)
   if(mail)aliases.push('mail/'+mail)
-  const r=eventRound(d)||eventRound(e.ref)
+  const r=receiptRound(e)
   const battle=id(r?.combat_id)||id(r?.id)||id(d.combat_id)||id(d.combat?.id)||id(e.ref?.combat_id)||id(e.combat_id)
   // Round numbers, names, text and similar commands alone are never unique.
   if(battle&&id(r?.round))aliases.push('round/'+JSON.stringify([battle,id(r.round)]))
   return aliases
 }
+const records=a=>Array.isArray(a)?a.filter(object):[]
+const actor=a=>id(a.id)||id(a.actor_id)
+const target=h=>id(h.target)||id(h.target_id)
+const patch=(base,more)=>{
+  const out={...base}
+  for(const [key,value] of Object.entries(more||{})){
+    if(key==='__proto__'||value==null||value==='')continue
+    if(!Array.isArray(value)||value.length||!Array.isArray(out[key]))out[key]=value
+  }
+  return out
+}
+// Match by participant *and occurrence*. A flurry can contain multiple
+// blows to the same target. Filling one must not erase or invent the next.
+function braid(a,b,key,combine){
+  const first=records(a),rest=records(b)
+  const swap=rest.length>first.length
+  const lead=swap?rest:first,extra=swap?first:rest
+  const pool=new Map()
+  for(const [i,item] of lead.entries()){
+    const k=key(item)
+    if(!k)continue
+    if(!pool.has(k))pool.set(k,[])
+    pool.get(k).push(i)
+  }
+  // Neither account of a group fight needs to contain *all* participants.
+  // Insert unmatched named actions before the next shared anchor. Never
+  // throw away the third fighter and turn a partial report into a duel.
+  const before=new Map(),out=lead.slice()
+  let pending=[]
+  for(const item of extra){
+    const k=key(item)
+    if(!k)continue
+    const i=pool.get(k)?.shift()
+    if(i==null){pending.push(item);continue}
+    if(pending.length){before.set(i,pending);pending=[]}
+    out[i]=swap?combine(item,lead[i]):combine(lead[i],item)
+  }
+  return out.flatMap((entry,i)=>before.has(i)?[...before.get(i),entry]:[entry]).concat(pending)
+}
+// Two parts of one receipt may name a material first and give its count
+// later. Do not borrow the amount on a different stack.
+function fillWork(a,b){
+  const out=patch(b,a)
+  for(const k of ['item','plain_item','product']){
+    const first=a[k],next=b[k]
+    if(!object(first)||!object(next))continue
+    if(['id','key','name'].some(x=>first[x]&&next[x]&&first[x]!==next[x]))continue
+    out[k]=patch(next,first)
+  }
+  return out
+}
+function receiptFields(a,b){
+  const out=fillWork(a,b)
+  for(const k of ['data','result','receipt','harvest','trap','intercept','beast_ambush'])
+    if(object(a[k])&&object(b[k]))out[k]=fillWork(a[k],b[k])
+  if(object(a.data)&&object(b.data)){
+    for(const k of ['result','receipt','harvest'])if(object(a.data[k])&&object(b.data[k]))
+      out.data[k]=fillWork(a.data[k],b.data[k])
+  }
+  if(object(a.beast_ambush?.intercept)&&object(b.beast_ambush?.intercept))
+    out.beast_ambush.intercept=patch(b.beast_ambush.intercept,a.beast_ambush.intercept)
+  return out
+}
+export function completeActions(primary,secondary){
+  return braid(primary,secondary,actor,(a,b)=>{
+    const out=receiptFields(a,b)
+    for(const k of ['dice','manuals','targets'])if((b[k]?.length||0)>(a[k]?.length||0))out[k]=b[k]
+    if(a.hits||b.hits)out.hits=braid(a.hits,b.hits,target,(x,y)=>{
+      const hit=patch(y,x)
+      if(x.intercepted||y.intercepted)hit.intercepted=patch(y.intercepted,x.intercepted)
+      return hit
+    })
+    return out
+  })
+}
+function mergeMembers(first,second){
+  const byId=new Map()
+  for(const group of [first,second])for(const item of Array.isArray(group)?group:[]){
+    const entry=object(item)?item:{id:id(item)},key=actor(entry)
+    if(!key)continue
+    byId.set(key,byId.has(key)?patch(entry,byId.get(key)):entry)
+  }
+  return [...byId.values()]
+}
+function mergeReports(a,b){
+  const out=receiptFields(a,b)
+  if(a.members||b.members)out.members=mergeMembers(a.members,b.members)
+  if(a.manyParticipants===true||b.manyParticipants===true)out.manyParticipants=true
+  if(a.actions||b.actions)out.actions=completeActions(a.actions,b.actions)
+  if(a.finished===true||b.finished===true)out.finished=true
+  return out
+}
+function withRound(result,report){
+  return object(result?.data)?{...result,data:{...result.data,round_report:report}}:{...result,round_report:report}
+}
 const score=e=>({action:4,practice:4,observation:3,journal:2,chronicle:0})[e.source]??1
+const personal=['won','loot_stones','body_gained','qi_gained','injured_min','stamina_cost',
+  'lifespan_gained','demon_taint_added','drops','drop','loot_items','ground_stones']
+function author(e){
+  const id=e.actor_id
+  return (!id||id==='system')&&e.visibility==='private'?e.target_id:id
+}
+// Different actors may receive two views of the same encounter. Keep
+// private outcomes with the actor who received them. Only merge the
+// shared sequence and neutral round facts into someone else's report.
+function sharedRound(e,r){
+  const actorId=author(e)
+  const out={}
+  for(const k of ['actions','finished','winner','loser','round','range','combat_id','zone_id','members','at','drill'])
+    if(r[k]!=null)out[k]=r[k]
+  if(!actorId||actorId==='system'||e.anonymous)return out
+  const personalResult={}
+  for(const layer of [r,e.ref,e.result?.data||e.result]){
+    if(!layer||layer.actor_id&&layer.actor_id!==actorId)continue
+    for(const d of [layer.result,layer.receipt,layer]){
+      if(!d||d.actor_id&&d.actor_id!==actorId)continue
+      for(const k of personal)if(d[k]!=null){
+        const name=k==='loot_stones'&&d.beast_id&&d.place_id?'ground_stones':k
+        personalResult[name]=d[k]
+      }
+    }
+  }
+  if(Object.keys(personalResult).length){
+    out.actions=records(out.actions).slice()
+    const i=out.actions.findIndex(a=>actor(a)===actorId)
+    if(i>=0)out.actions[i]={...out.actions[i],receipt:patch(personalResult,out.actions[i].receipt)}
+  }
+  return out
+}
 function combine(a,b){
   if(!a)return b
   const [best,other]=score(b)>score(a)?[b,a]:[a,b]
-  const out={...a,...b,...best}
-  if(a.result&&b.result){
-    const r=eventRound(best.result),s=eventRound(other.result)
-    out.result={...other.result,...best.result}
-    if(r&&s){
-      const merged={...s,...r}
-      if(!r.actions?.length&&s.actions?.length)merged.actions=s.actions
-      if(r.finished||s.finished)merged.finished=true
-      out.result.round_report=merged
-    }
+  const r=receiptRound(best),s=receiptRound(other)
+  const shared=(r||s)&&(author(best)!==author(other)||best.anonymous||other.anonymous)
+  const out=shared?{...best}:{...other,...best}
+  if(!shared){
+    if(a.result&&b.result)out.result=receiptFields(best.result,other.result)
+    if(a.ref&&b.ref)out.ref=receiptFields(best.ref,other.ref)
   }
-  if(a.ref&&b.ref)out.ref={...other.ref,...best.ref}
+  if(s&&(r||shared)){
+    const merged=mergeReports(r||{},shared?sharedRound(other,s):s)
+    if(best.result)out.result=withRound(out.result,merged)
+    else out.ref={...out.ref,round_report:merged}
+  }
   return out
 }
 // Public identity, kind and UGC remain authoritative for affinity and chat.
@@ -49,16 +234,81 @@ function materialize(state){
   const out={...world,...local,id:world.id,kind:world.kind,ref:world.ref||local.ref,
     summary:world.summary||local.summary,actor_id:world.actor_id||local.actor_id,
     target_id:world.target_id||local.target_id}
+  const r=receiptRound(local),s=receiptRound(world)
+  if(r&&s&&!world.anonymous){
+    // A public stream can fill in the shared actions, but a rival's
+    // private awards and free-standing victory flag aren't ours.
+    const safe=author(world)===author(local)?s:sharedRound(world,s)
+    out.result=withRound(out.result,mergeReports(r,safe))
+  }
   if(world.anonymous){
     delete out.actor_id;delete out.target_id;delete out.actor_name;delete out.target_name
     out.anonymous=true
   }
   return out
 }
+// A brief local alarm can precede the same numbered structure and its
+// outcome. Only visible, typed evidence upgrades it. UGC never does.
+export function encounterEvidence(e){
+  const d=e.result?.data||e.result||{},r=e.ref||{}
+  const raid=d.beast_ambush||r.beast_ambush
+  const hit=d.intercept||r.intercept||raid?.intercept||d.trap||r.trap
+  if(!raid&&!hit&&!/^(beast_|pk_|combat_|trap_|array_)/.test(e.kind))return 0
+  let n=0
+  for(const key of ['actor_id','target_id','beast_id','place_id','victim_id','loot_stones','ground_stones'])
+    if(e[key]!=null||d[key]!=null||r[key]!=null||raid?.[key]!=null)n++
+  if(hit){
+    n++
+    for(const k of ['kind','ward','load','triggered','killed','dud','charges_left','burned_out','stamina_loss','target_id'])
+      if(hit[k]!=null)n++
+  }
+  return n
+}
+// Additional fields count once, regardless of the length of an item's
+// display name or any other free text. A zero is a useful measurement.
+export function workEvidence(e){
+  if(!/^(take|harvest|collect|make|forge|craft|brew|alchemy|train|breakthrough|meditation|tribulation|build|building|construction|trade|contract|join|give|gift|face|manual|use)(?:_|$)/.test(e.kind))return 0
+  const data=e.result?.data||e.result
+  let evidence=0
+  for(const d of [e.ref,data]){
+    if(!object(d))continue
+    let info=0
+    for(const r of [d,d.result,d.receipt,d.harvest]){
+      if(!object(r))continue
+      for(const key of ['qty','gained_qty','stock_left','stones_minted','xp_gained','qi_gained','body_gained','total_price','stamina_cost','power','val'])
+        if(Number.isFinite(r[key]))info++
+      for(const key of ['success','succeeded','completed','given','sold','bought','settled','transferred','built','interrupted','furnace_blast'])
+        if(typeof r[key]==='boolean')info++
+      for(const item of [r.item,r.plain_item,r.product]){
+        if(!object(item))continue
+        if(item.key||item.id||item.name)info++
+        if(Number.isFinite(item.gained_qty)||Number.isFinite(item.qty))info++
+        if(item.quality!=null)info++
+      }
+    }
+    evidence+=info
+  }
+  return evidence
+}
 function level(e){
-  const d=e.result||{},r=eventRound(d)||eventRound(e.ref)
-  if(!r?.actions?.length)return e.path?2:1
-  return 4+Number(!!r.finished)+Number((d.won??r.won)!=null)+Number(Array.isArray(r.actions)&&r.actions.some(a=>a?.defeated_by||a?.escape===true||a?.body_dead))+Number(!!(d.drops?.length||d.loot_stones||d.body_gained))
+  const d=e.result?.data||e.result||{},r=receiptRound(e)
+  if(!Array.isArray(r?.actions)||!r.actions.length){
+    const n=encounterEvidence(e)+workEvidence(e)
+    return (e.path?2:1)+n/(n+10)
+  }
+  // A target-only row may be followed by the same number of hits with
+  // actual miss / intercept fields. Count evidence, not just array length.
+  let info=mergeMembers(r.members).length+Number(!!r.manyParticipants)
+  for(const a of records(r.actions)){
+    info+=1+Number(!!(a.weapon||a.weapon_id))+Number(a.ward!=null)+Number(!!a.timeout)
+    for(const k of personal)if(a.receipt?.[k]!=null||a.result?.[k]!=null)info++
+    for(const hit of records(a.hits))info+=1+Number(hit.blocked!=null)+Number(hit.impact!=null)+
+      Number(hit.hit!=null||!!(hit.evaded||hit.missed||hit.dodged))+Object.keys(hit.intercepted||{}).length
+  }
+  const gains={...r,...e.ref,...d}
+  return 4+Number(!!r.finished)+Number(gains.won!=null||!!gains.winner||!!gains.loser)+
+    Number(r.actions.some(a=>a?.defeated_by||a?.escape===true||a?.body_dead))+
+    Number(!!gains.drops?.length)+Number(gains.loot_stones!=null)+Number(gains.body_gained!=null)+info/(info+10)
 }
 export class EventLedger {
   constructor(){this.reset()}

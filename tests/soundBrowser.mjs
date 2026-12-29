@@ -23,7 +23,7 @@ try{
     const {origin,pathname:p}=new URL(route.request().url())
     if(origin===base){
       if(p==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><title>音景离线验收</title><button>开关音景</button><span id="notice"></span></html>'})
-      if(/^\/static\/(audio\/[a-z]+(?:-pulse)?\.mp3|(audio|core|breeze|soundBank|soundscape|soundScene|soundScore|regions|interior|vista|mailbox)\.js)$/.test(p)){
+      if(/^\/static\/(audio\/[a-z]+(?:-pulse)?\.mp3|(audio|core|breeze|soundBank|soundscape|soundScene|soundScore|regions|interior|vista|mailbox|theatreEvents|battleReport|eventLedger|settlement)\.js)$/.test(p)){
         const sound=p.endsWith('.mp3')
         if(sound)(/\/(?:lantern|range|stillness|tempest)(?:-pulse)?\.mp3$/.test(p)?scores:requests).push(p)
         return route.fulfill({contentType:sound?'audio/mpeg':'text/javascript',path:fileURLToPath(new URL('../src'+p,import.meta.url))})
@@ -362,6 +362,23 @@ try{
   await page.evaluate(()=>emit('sound','letter'))
   await page.waitForFunction(()=>voices().length===12)
   assert.equal(await page.evaluate(()=>voices()[11].offset),await page.evaluate(()=>samples.paper[1][0]))
+  // Even a cached bank resumes after a microtask. Interrupt the old action
+  // in that gap. Both room water and mail should survive the interruption,
+  // as should the final hammer blow of a normally completed action.
+  const boundary=await page.evaluate(async()=>{
+    const {stageCut}=await import('/static/soundscape.js')
+    const action={staged:true,family:'forge',mode:'forge'}
+    emit('foley',{...action,cue:'flame'})
+    emit('foley',{cue:'water'})
+    emit('foley','mail')
+    emit('stageEnd',{cancelled:true})
+    emit('foley',{...action,cue:'metal'})
+    emit('stageEnd',{replay:false})
+    return [samples.water[1][0],samples.mail[1][0],stageCut('metal',0,samples.metal[1],action)[0]]
+  })
+  await page.waitForFunction(()=>voices().length>=15)
+  assert.deepEqual(await page.evaluate(()=>voices().slice(12).map(v=>v.offset).sort()),boundary.sort())
+  console.log('PASS · interrupted stage decode, room and mail isolation, natural final cue')
   await page.click('button')
   await page.waitForFunction(()=>!sound.enabled&&contexts[0].state==='suspended')
   const audit=await page.evaluate(async()=>{

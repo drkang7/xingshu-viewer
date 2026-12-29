@@ -148,6 +148,13 @@ const eventDate=e=>parseTime(e.result?.round_report?.at||e.ref?.round_report?.at
 const ledger=new EventLedger()
 const newest=(a,b)=>eventDate(b)-eventDate(a)||Number(b.id)-Number(a.id)
 export function events(arr,live=false){
+  // Private notification numbers and world event IDs can overlap. Real
+  // message/round keys still join two views of the same receipt in the ledger.
+  if(arr?.some(e=>e?._stream))arr=arr.map(e=>{
+    if(!e?.id||!['dm','combat'].includes(e._stream))return e
+    const {_stream,...row}=e
+    return {...row,id:'notice/'+_stream+'/'+row.id}
+  })
   const {rows,notices}=ledger.ingest(arr,live&&!document.hidden,newest)
   if(rows)S.events=rows
   if(arr?.length)emit('battleData',{events:arr,live})
@@ -331,18 +338,27 @@ function instantMessage(e,ch){
   if(ch!=='dm'||msg.from_id!==S.me.id)S.unread.add(key)
   emit('message',{ch,msg});emit('messages',{ch})
 }
+function planChannel(ch){
+  const gen=generation
+  plan('ch-'+ch,320,async()=>{
+    // An in-flight manual mailbox read may predate this notification.
+    // Let it finish before fetching the new mail, without a second poll.
+    if(S.playing&&ch==='dm')await reads.get(gen+'/messages?channel=dm&limit=50')
+    if(gen===generation&&!document.hidden&&(!S.playing||pilot.auto))loadChannel(ch)
+  })
+  if(!S.playing)plan('trailing-'+ch,10500,()=>loadChannel(ch))
+}
 function eventArrived(e){
   const ch=/^say_(room|dm|org|board)$/.exec(e.kind)?.[1]
   if(ch){
     if(ch==='dm'||!document.hidden)instantMessage(e,ch)
     if(ch==='org'&&S.panel==='roster'&&e.ref?.org_id!==S.org)plan('sampleCircles',2400,sampleCircles)
-    plan('ch-'+ch,320,()=>loadChannel(ch))
-    plan('trailing-'+ch,10500,()=>loadChannel(ch))
+    planChannel(ch)
   }
-  if(e.actor_id===S.me.id||e.target_id===S.me.id||e.zone_id===S.zone&&!ch)
+  if(!S.playing&&!ch&&(e.actor_id===S.me.id||e.target_id===S.me.id||e.zone_id===S.zone))
     plan('refreshMe',Math.max(1300,S.readAt+14500-Date.now()),refreshMe)
   if(/contract|bid|auction/.test(e.kind)&&S.panel==='market')plan('contracts',32000,contracts)
-  if(/place|secret_realm|portal|org_/.test(e.kind))plan('world',Math.max(2000,S.worldAt+19200-Date.now()),refreshWorld)
+  if(!S.playing&&/place|secret_realm|portal|org_/.test(e.kind))plan('world',Math.max(2000,S.worldAt+19200-Date.now()),refreshWorld)
 }
 function connect(){
   if(S.guest||stream||document.hidden)return
@@ -352,9 +368,15 @@ function connect(){
     stream=pilot.stream(ev=>{
       if(gen!==generation)return
       S.live=ev!==null;emit('status')
-      if(ev===null)return
-      if(ev?.kind&&ev?.id){events([ev],true);eventArrived(ev)}
-      if(ev){
+      if(!ev)return
+      if(ev.kind&&ev.id){events([ev],true);eventArrived(ev)}
+      // The manual API reads mail directly, without the observer's 9 s
+      // cache. A bare DM pulse needs one mailbox read, not a world sync.
+      if(ev._stream==='dm'||ev.kind==='say_dm'){
+        if(ev.kind!=='say_dm'||!ev.id)planChannel('dm')
+        return
+      }
+      if(ev.kind||ev._stream==='combat'){
         const personal=ev.actor_id===S.me.id||ev.target_id===S.me.id||!ev.kind||/combat|ambush|attack|round/.test(ev.kind)
         const wait=personal?450:Math.max(1700,S.readAt+12000-Date.now())
         plan(personal?'pilotActive':'pilot',wait,()=>{
@@ -392,6 +414,14 @@ function connect(){
       resetEpoch();S.epoch=v.world_epoch;refresh(true).then(()=>channels(true))
     }
     emit('status')
+  })
+  // Hints with no content are refreshes, never action or chat rows.
+  // Coalesce with the existing cache windows even on a noisy stream.
+  parse('refresh',({channel})=>{
+    if(channel==='dm')planChannel('dm')
+    else if(channel==='me'){
+      plan('refreshMe',Math.max(1300,S.readAt+14500-Date.now()),refreshMe)
+    }
   })
   parse('world_event',ev=>{events([ev],true);eventArrived(ev)})
   channel.onerror=()=>{if(stream===channel){S.live=false;emit('status')}}

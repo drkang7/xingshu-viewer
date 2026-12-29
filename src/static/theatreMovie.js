@@ -96,18 +96,26 @@ function renderer(plan,env,w,h,bg,frame){
   const {back,front}=plates(w,h,env,bg,frame)
   let ticks=0
   const atmosphere={phase:env.sky,painting:env.base,wind:new Breeze()}
+  // A backward step should not simulate every petal since the opening
+  // frame. Save small copies of wind state, never rendered frames.
+  const stride=Math.max(90,Math.ceil((plan.durationMs*.09+112)/24))
+  const remember=w=>Object.assign(new Breeze(),w,{leaves:w.leaves.map(p=>({...p}))})
+  const checkpoints=[new Breeze()]
   function seek(ms){
-    // Fixed steps make a seek, a slow machine and a 60 Hz preview agree.
     const target=Math.round(ms*.09)+112
-    if(target<ticks){atmosphere.wind=new Breeze();ticks=0}
+    const i=Math.min(Math.floor(target/stride),checkpoints.length-1)
+    if(target<ticks||ticks<i*stride){
+      atmosphere.wind=remember(checkpoints[i])
+      ticks=i*stride
+    }
     while(ticks<target){
       atmosphere.wind.advance(1/90,w,h,env.base,env.petals)
-      ++ticks
+      if(++ticks===checkpoints.length*stride)checkpoints.push(remember(atmosphere.wind))
     }
   }
-  function draw(c,ms){
+  function draw(c,ms,options){
     const t=Math.max(0,Math.min(Number(ms)||0,plan.durationMs))
-    const f=plan.sample(t),progress=unit(t/plan.durationMs)
+    const f=plan.sample(t,options?.floorRatio),progress=unit(t/plan.durationMs)
     const approach=phase(progress,0,.69)
     const shoulder=Math.sin(Math.PI*progress)
     const drift=f.beat.family==='move'?-1:1
@@ -132,23 +140,53 @@ function renderer(plan,env,w,h,bg,frame){
   }
   function release(){
     back.width=back.height=front.width=front.height=1
-    atmosphere.wind.leaves.length=0
+    checkpoints.length=0;atmosphere.wind.leaves.length=0
   }
   return {draw,release}
 }
-export async function prepareMovie(event,artFor,{width=1280,height=720,cast,backdrop:plate}={}){
+export async function prepareMovie(event,artFor,{width=1280,height=720,cast,backdrop:plate,readings=false,first=false}={}){
   const w=Math.round(width),h=Math.round(height)
   if(!event||!Number.isFinite(w+h)||w<=0||h<=0)throw Error('缺少事件或有效画幅')
   const scene=plate||setting(event)
   const wings=scene.base==='spirit_market'||scene.base==='central_plaza'
   const [plan,bg,frame]=await Promise.all([
-    planMovie(event,artFor,w,h,cast),backdrop(scene),wings?artReady('sprays'):null
+    planMovie(event,artFor,w,h,cast,{first,readings,sky:scene.sky}),backdrop(scene),wings?artReady('sprays'):null
   ])
   let take=renderer(plan,scene,w,h,bg,frame)
+  // Both cameras use the same playhead, wind checkpoints and actors.
+  // Cache the small per-view spatial annotations, not extra movie frames.
+  const views=new Map()
+  function readingsForView(){
+    if(!views.has(plan.first))views.set(plan.first,{
+      cues:plan.soundCues(),chapters:readings?plan.chapters():undefined})
+    return views.get(plan.first)
+  }
+  let view=readingsForView(),monitor
+  // A slow review can change lens in the middle of a note. Keep just the
+  // stereo placement that both views agree on. A fixed-camera recording
+  // keeps the full stereo field of that camera.
+  function monitorCues(){
+    if(!readings||!plan.canFirst)return view.cues
+    if(!monitor){
+      const [wide,near]=[false,true].map(eye=>views.get(eye)?.cues||plan.soundCues(eye))
+      monitor=wide.map((cue,i)=>{
+        const x=cue.pan,y=near[i].pan
+        return {...cue,pan:x*y<=0?0:Math.abs(x)<Math.abs(y)?x:y}
+      })
+    }
+    return monitor
+  }
   return {
-    durationMs:plan.durationMs,cues:plan.cues,
+    durationMs:plan.durationMs,canFirst:plan.canFirst,
+    get first(){return plan.first},get cues(){return view.cues},get monitorCues(){return monitorCues()},get chapters(){return view.chapters},
+    setFirst(want){
+      if(!take)return false
+      if(plan.setFirst(want)!==!!want)return plan.first
+      view=readingsForView()
+      return plan.first
+    },
     soundSetting:{base:scene.base,sky:scene.sky},
-    draw(c,elapsedMs){return take?.draw(c,elapsedMs)??false},
+    draw(c,elapsedMs,options){return take?.draw(c,elapsedMs,options)??false},
     dispose(){take?.release();take=null}
   }
 }

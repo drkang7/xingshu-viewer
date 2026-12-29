@@ -137,6 +137,72 @@ class Manual(unittest.TestCase):
         reply=json.loads(body)
         self.assertEqual(reply['data']['owner_token'],secret)
         self.assertNotIn('access_token',reply['data']['private'][0])
+    def test_stream_metadata_and_split_json(self):
+        raw = ('\ufeff: ' + self.key + '\r\n'
+               'id: 17\r\nevent: world\r\ndata: {"kind":"train",\r\n'
+               'data: "private":{"owner_token":"' + self.key + '"},"note":"试着分行"}\r\n\r\n'
+               'event: dm\ndata: {"id":18}\n\nevent: combat\ndata: {"id":19}').encode()
+        self.fake.reply=TestReply(raw,200,'text/event-stream')
+        status,body=self.take('/manual/stream')
+        self.assertEqual(status,200)
+        self.assertNotIn(self.key.encode(),body)
+        self.assertNotIn(b'owner_token',body)
+        from streamframes import frames
+        self.assertEqual([(name,serial,json.loads(obj)) for name,serial,obj in frames(io.BytesIO(body)) if obj],
+          [('world','17',{'kind':'train','private':{},'note':'试着分行','id':17}),
+           ('dm',None,{'id':18,'_stream':'dm'})])
+
+    def test_quiet_heartbeat_bare_mail_and_late_reports(self):
+        from streamframes import frames
+        raw = (
+            'event: hello\ndata: {"world_epoch":"a","latest_id":10,"actor_id":"viewer","unused":"discard"}\n\n'
+            'event: ping\ndata: {"clock":123}\n\nevent: server-heartbeat\ndata: alive\n\n'
+            'event: dm\ndata: {"id":7,"from_id":"hidden","note":"discard"}\n\n'
+            'event: dm\ndata: {"id":7}\n\n'
+            'event: combat\ndata: {"id":7,"private":"discard"}\n\n'
+            'event: combat\ndata: {"id":7,"kind":"combat_round","ref":{"round":1}}\n\n'
+            'id: 12\nevent: world\ndata: {"kind":"harvest_finished"}\n\n'
+            'id: 11\nevent: world\ndata: {"kind":"breakthrough"}\n\n'
+            'id: 12\nevent: world\ndata: {"kind":"harvest_finished","ref":{"qty":2}}\n\n'
+            'event: cursor\ndata: {"scanned_id":33,"unused":"discard"}\n\n'
+            'event: cursor\ndata: {"scanned_id":21}\n\n'
+        )
+        self.fake.reply=TestReply(raw.encode(),200,'text/event-stream')
+        status,body=self.take('/manual/stream')
+        self.assertEqual(status,200)
+        self.assertEqual(len(self.fake.calls),1)
+        self.assertNotIn(b'discard',body)
+        self.assertNotIn(b'hidden',body)
+        self.assertNotIn(b'clock',body)
+        data=[(name,serial,json.loads(obj)) for name,serial,obj in frames(io.BytesIO(body)) if obj]
+        self.assertEqual(data,[
+            ('hello',None,{'world_epoch':'a','latest_id':10,'actor_id':'viewer'}),
+            ('dm',None,{'id':7,'_stream':'dm'}),
+            ('combat',None,{'id':7,'_stream':'combat'}),
+            ('combat',None,{'id':7,'kind':'combat_round','_stream':'combat','ref':{'round':1}}),
+            ('world','12',{'id':12,'kind':'harvest_finished'}),
+            ('message','11',{'id':11,'kind':'breakthrough'}),
+            ('message','12',{'id':12,'kind':'harvest_finished','ref':{'qty':2}}),
+            ('cursor',None,{'scanned_id':33})])
+
+    def test_unsigned_stream_omits_unrelated_sender_metadata(self):
+        from streamframes import frames
+        raw = (
+            'event: hello\ndata: {"actor_id":"viewer","world_epoch":"a","latest_id":10}\n\n'
+            'event: dm\ndata: {"id":11,"anonymous":true,"actor_id":"hidden","kind":"say_dm",'
+            '"target_id":"viewer","ref":{"message_id":77,"source":"hidden"},'
+            '"ugc":{"text":"hello","author_name":"hidden"}}\n\n'
+        )
+        self.fake.reply=TestReply(raw.encode(),200,'text/event-stream')
+        status,body=self.take('/manual/stream')
+        self.assertEqual(status,200)
+        self.assertNotIn(b'hidden',body)
+        data=[json.loads(obj) for name,_,obj in frames(io.BytesIO(body)) if name=='dm']
+        self.assertEqual(len(data),1)
+        self.assertEqual(data[0]['ugc'],{'text':'hello'})
+        self.assertEqual(data[0]['ref'],{'message_id':77})
+        self.assertTrue(data[0]['anonymous'])
+
     def test_dont_replay_writes(self):
         self.fake.reply=TestReply(b'invalid',502)
         code,_=self.take('/manual/take','POST')

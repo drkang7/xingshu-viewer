@@ -73,7 +73,7 @@ export function stepShowcase(r,path,body={}){
   enemy.ward=foe.ward
   const finished=c.round===3||escape
   const summary=scene.title+' · '+(escape?'已突围':timeout?'本轮未出招':mode==='defend'?'守御蓄势':guard?'援护':
-    mode==='use'?'用物':peer&&!i?peer.name+' 代挡':player.hits[0]?.blocked?'首剑被挡':names[element])
+    mode==='use'?'用物':peer&&!i?peer.name+' 代挡':player.hits[0]?.blocked?'首剑被挡':art?.name||scene.name+'常式')
   const last={round:c.round,combat_id:c.id,zone_id:l.zone.id,showcase:c.showcase,drill:true,range:c.range,finished,summary,
     members:structuredClone(c.members),actions:peer?[enemy,player]:[player,enemy]}
   l.last_round=last

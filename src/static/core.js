@@ -1,6 +1,7 @@
 import {interiors,currentInterior} from './interior.js'
 import {regions,landmarks,isShop} from './regions.js'
 import {census} from './vista.js'
+import {classify} from './theatreEvents.js'
 // The only DOM construction path for game content is a text node.
 // Never pass a game value into a URL, style, HTML parser, selector or executable string.
 export const $ = id => document.getElementById(id)
@@ -210,16 +211,11 @@ export const painting=()=>local()&&(currentInterior(S)||(shelter()?'room_sanctua
 export const equipped=()=>S.d.bag?.filter(x=>x.eq)||[]
 export const bond=()=>hasPeer()&&local()&&people().some(p=>p.id===COMPANION)&&S.me.guarding===COMPANION&&
   S.fx.resonance?.some(x=>/小周天/.test(x))
+// The shelf, live reactions and replay must agree. A message, announcement or
+// custom item name containing “炸炉” is not a furnace event.
 export const eventKind=ev=>{
-  const k=ev.kind||''
-  if(/^say_/.test(k)||k.includes('message'))return 'letter'
-  if(/give|gift|transfer|donat/.test(k))return 'gift'
-  if(/tool_broken|misfire|backfire|furnace_(fail|explo|blast)|(?:craft|forge|alchem|make).*fail/.test(k)||/炸炉|炉炸|爆炉|崩台|断笔/.test(ev.summary))return 'smoke'
-  if(/breakthrough|ascend|bottleneck|tribulation/.test(k))return 'break'
-  if(/beast|hunt|^pk|battle|duel|kill|attack|robbery/.test(k))return 'battle'
-  if(/make|craft|forge|treasure|alchem|relic/.test(k))return 'forge'
-  if(/secret_realm/.test(k))return 'rift'
-  return 'wind'
+  const {family}=classify(ev)
+  return Object.hasOwn(kinds,family)?family:'wind'
 }
 export const kinds={letter:'飞简',gift:'赠礼',smoke:'炉变',break:'境变',battle:'斗法',forge:'炼宝',rift:'秘境',wind:'纪事'}
 export const pageKeys={roster:'人物录',vitals:'灵枢命盘',bag:'行囊鉴赏',skills:'五行周天',orgs:'宗门势力',market:'万宝集市',book:'星枢格物志',events:'江湖剧场',near:'在场风物',detail:'观物玉简',guide:'观景指南'}

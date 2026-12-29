@@ -2305,25 +2305,20 @@ function beginBattle(r) {
   state.beasts.clear();
   captureBattle(r);
 }
-function makeReceipt(r, d, round, cmd) {
+function makeReceipt(r, d, round, cmd, result) {
   const state = ledger(r);
-  const self = list(round?.actions).find((a) => a.id === r.id);
+  const self = result.own;
   const mode = self?.mode || d.mode || cmd?.body.mode;
   const enemy = list(round?.actions).find((a) => a.mode === "pounce" || a.beast);
-  const targetId = d.beast_id || d.pool_id || enemy?.id || d.target_id || mode === "hunt" && self?.targets?.[0] || cmd?.body.target_id;
+  const targetId = d.beast_id || d.pool_id || d.beast?.id || d.target_id || cmd?.body?.target_id || (Array.isArray(self?.targets) ? self.targets[0] : self?.targets) || enemy?.id || enemy?.actor_id;
   const hunting = mode === "hunt" || !!d.beast || !!enemy || r.look.combat?.source === "hunt";
-  const won = typeof d.won === "boolean" ? d.won : d.winner === r.id ? true : d.loser === r.id ? false : void 0;
-  const escaped = self?.escape === true;
-  const title = escaped ? "突围成功" : won === true ? hunting && (!mode || mode === "hunt") ? "猎妖胜利" : "交锋胜利" : won === false ? "交锋失利" : "交锋结束";
+  const { won, title } = result;
   const raw = typeof d.beast === "object" ? d.beast?.name : typeof d.beast === "string" ? d.beast : "";
   const target2 = proper(raw) || proper(d.beast_name) || proper(d.target_name) || (targetId && targetId !== r.id ? battleName(r, targetId, round, hunting ? "未知妖兽" : "对手") : raw ? battleName(r, raw, round, "未知妖兽") : "");
-  const rewards = [];
-  for (const [key, label] of [["loot_stones", "灵石"], ["body_gained", "炼体历练"], ["qi_gained", "修为"], ["injured_min", "受伤"]]) {
-    const n = d[key];
-    if (typeof n === "number" && Number.isFinite(n) && n !== 0) rewards.push({ label, value: key === "injured_min" ? fmt(n) + " 分钟" : (n > 0 ? "+" : "") + fmt(n) });
-  }
-  const drops = Array.isArray(d.drops) && d.drops.length ? d.drops : d.drop ? [d.drop] : d.loot_items;
-  for (const lot of Array.isArray(drops) ? drops : []) {
+  const rewards = numericRewards(d, fmt);
+  const drops = d.drops?.length ? d.drops : d.drop ?? d.loot_items ?? d.drops;
+  if (Array.isArray(drops) && !drops.length) rewards.push({ label: "物品掉落", value: "0" });
+  for (const lot of Array.isArray(drops) ? drops : [drops]) {
     if (!lot) continue;
     const obj = typeof lot === "object" ? lot : { name: lot };
     const id2 = obj.id || obj.item_id;
@@ -2333,55 +2328,13 @@ function makeReceipt(r, d, round, cmd) {
   }
   const note2 = text(d.note || d.summary || d.message || d.outcome, "").replace(/\b(?:pool|beast|mob|monster|npc|p|it|actor|man|manual|sample|demo)[_:#-][\w:#-]+/gi, (id2) => battleName(r, id2, round));
   const message = [title, target2, ...rewards.map((o) => o.label + " " + o.value), note2].filter(Boolean).join(" · ");
-  const id = r.look.combat?.id || round?.combat_id;
+  const id = round?.combat_id || r.look.combat?.id;
   const strikes = id && state.opening?.id === id ? state.opening?.lines : fieldLines(d);
   return { title, won, target: target2, note: note2, at: clock(), round: round?.round, rewards, message, strikes };
 }
-function recordBattle(r, data, cmd) {
-  const state = captureBattle(r);
-  const combat = data.combat || data.beast_ambush?.combat;
-  rememberMembers(state, combat);
-  if (combat?.id && data.beast_ambush?.intercept) state.opening = { id: combat.id, lines: fieldLines(data) };
-  const round = data.round_report || combat?.last_round || data.last_round;
-  if (!round && (!cmd || !["fight", "move", "use"].includes(cmd.path))) return;
-  const actions = list(round?.actions);
-  const self = actions.find((a) => a.id === r.id);
-  const outcome = { ...round, ...round?.result, ...round?.receipt, ...self?.result, ...self?.receipt, ...data.result, ...data.receipt, ...data };
-  const direct = cmd?.path === "fight" || !!r.look.combat || !!round;
-  const hasResult = direct && (typeof outcome.won === "boolean" || !!outcome.winner || !!outcome.loser || !!outcome.drops?.length || !!outcome.drop || outcome.loot_stones != null);
-  const enemy = actions.filter((a) => a.mode === "pounce" || a.beast);
-  const beastName = proper(outcome.beast_name) || proper(typeof outcome.beast === "string" ? outcome.beast : outcome.beast?.name);
-  const targetId = outcome.beast_id || outcome.pool_id || outcome.beast?.id || outcome.target_id || (cmd?.body.mode === "hunt" ? cmd.body.target_id : void 0) || (self?.mode === "hunt" ? self.targets?.[0] : void 0);
-  if (targetId && beastName) put(state, targetId, beastName);
-  if (targetId) put(state, targetId, outcome.target_name);
-  for (const a of actions) {
-    put(state, a.id, a.name || a.actor_name || a.beast_name);
-    if (a.mode === "pounce" || a.beast) {
-      state.beasts.add(a.id);
-      if (enemy.length === 1 && !lookup(state.names, a.id)) {
-        put(state, a.id, beastName || targetId && lookup(state.names, targetId));
-      }
-    }
-    for (const hit of list(a.hits)) put(state, hit.target, hit.target_name);
-  }
-  if (round?.round && Array.isArray(round.actions) && !r.demo) {
-    const report = withoutSecrets(round);
-    const signature = JSON.stringify(report.actions);
-    const history = r.reports || [];
-    const prior = history.find((o) => o.round === report.round && JSON.stringify(o.actions) === signature);
-    if (!prior || cmd) {
-      reportNames.set(report, new Map(state.names));
-      r.reports = [report, ...history.filter((o) => o !== prior)].slice(0, 10);
-    }
-  }
-  if (!hasResult && !round?.finished) return;
-  if (!cmd && state.receipt && (state.receipt.round == null || state.receipt.round === round?.round) && (!hasResult || state.receipt.rewards.length)) return;
-  if (!cmd && r.look.combat && !round?.finished) return;
-  const receipt = makeReceipt(r, outcome, round, cmd);
-  if (!cmd && state.receipt?.message === receipt.message) return;
-  state.receipt = receipt;
-  return receipt;
-}
+// Local presentation adapter. No protocol or submission changes.
+import { createBattleRecorder, numericRewards } from "./playOutcome.js";
+var recordBattle = createBattleRecorder({ captureBattle, rememberMembers, fieldLines, proper, put, lookup, reportNames, withoutSecrets, makeReceipt });
 export {
   amount,
   applications,

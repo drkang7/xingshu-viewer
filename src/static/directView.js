@@ -2,7 +2,7 @@ import {signThread} from './attachment.js'
 import {enclosure} from './attachment.js'
 import {pastCorrespondents} from './affinity.js'
 import {ledger} from './mailbox.js'
-import {reading,atEnd,anchor,restore} from './reading.js'
+import {reading,rowCache,atEnd,anchor,restore} from './reading.js'
 import {$,S,h,btn,pic,field,empty,icon,plain,ugc,stamp,hash,limit,COMPANION,head as headIcon,BJ} from './core.js'
 import {inspect} from './data.js'
 import {directPeer,groups,UNROUTED,UNSIGNED,peerId} from './direct.js'
@@ -120,22 +120,25 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     log.addEventListener('scroll',readBottom)
     const right=h('div','dm-main',head,log,jump)
     const root=h('div','dm-layout',sidebar,right)
-    pane={root,contacts,search,count,head,log,reader}
+    pane={root,contacts,search,count,head,log,reader,roster:rowCache(contacts)}
     return root
   }
-  function contact(t,active){
-    const hint=t.matches?.length?t.matches.at(-1):t.last
-    const who=h('b','dm-label',(box.pinned(t.peer)?'◆ ':'')+nickname(t))
-    const pending=unread.get(t.peer)
-    const entry=btn('dm-contact'+(active?' active':'')+(t.peer===COMPANION?' whale':''),
-      nickname(t)+(t.peer===COMPANION?' · 关注':'')+' · '+t.rows.length+' 条私信',
-      ()=>goto(t,t.matches?.at(-1)?.id||''),
-      avatar(t.peer,title(t)),
-      h('span','dm-summary',
-        h('span','dm-line',who,h('time','',hint?dateLabel(hint.at):'')),
-        h('span','dm-line',h('span','dm-preview',hint?preview(hint):'曾往来 '+t.count+' 条 · 未留正文'),pending?h('small','dm-dot',pending):null)))
-    entry.dataset.mid=t.peer
-    entry.setAttribute('aria-current',String(active))
+  function contact(t,active,reuse){
+    const peer=t.peer,name=nickname(t),total=t.rows.length,pinned=box.pinned(peer),pending=unread.get(peer)
+    const hit=t.matches?.at(-1),hint=hit||t.last,mid=hit?.id||''
+    const time=hint?dateLabel(hint.at):'',text=hint?preview(hint):'曾往来 '+t.count+' 条 · 未留正文'
+    const entry=reuse([peer,name,total,pinned,pending,active,mid,t.last?.id,time,text],()=>{
+      const who=h('b','dm-label',(pinned?'◆ ':'')+name)
+      const el=btn('dm-contact'+(active?' active':'')+(peer===COMPANION?' whale':''),
+        name+(peer===COMPANION?' · 关注':'')+' · '+total+' 条私信',
+        ()=>goto({peer,name},mid),avatar(peer,name),
+        h('span','dm-summary',
+          h('span','dm-line',who,h('time','',time)),
+          h('span','dm-line',h('span','dm-preview',text),pending?h('small','dm-dot',pending):null)))
+      el.dataset.mid=peer
+      el.setAttribute('aria-current',String(active))
+      return el
+    })
     if(active)pane.active=entry
     return entry
   }
@@ -200,30 +203,22 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
         btn('','上一处',()=>cycle(-1),icon('back',15)),h('small','',i+1+' / '+hits.length),
         btn('','下一处',()=>cycle(1),icon('forward',15))))
     }
-    const previous=pane.drawn
-     const signature=[title(t),S.me.name,S.look,query,focusId].join('\n')
-     if(same&&keep&&!selecting()&&previous?.signature===signature&&previous.rows.length===t.rows.length&&
-        previous.rows.every((r,i)=>{
-          const next=t.rows[i]
-          return r.id===next.id&&r.at===next.at&&r.from_id===next.from_id&&body(r)===body(next)&&
-            r.verified_owner===next.verified_owner&&r.unread===next.unread&&r.recovered===next.recovered&&
-            r.evidence_id===next.evidence_id&&
-            JSON.stringify(r.cited_evidence||r.ref?.cited_evidence)===JSON.stringify(next.cited_evidence||next.ref?.cited_evidence)
-        }))return
-     pane.drawn=selecting()?null:{signature,rows:t.rows}
-     const fragment=document.createDocumentFragment()
+    const reuse=reader.reuse([S.epoch,S.me.id,S.me.name,S.look,S.peerLook,S.playing,S.org,COMPANION,t.peer,title(t),selecting()])
+    const entries=[],today=BJ().toISOString().slice(0,10)
     let day='',focus=null
     for(const row of t.rows){
       const date=dayOf(row.at)
       if(date&&day!==date){
         day=date
-        fragment.append(h('div','dm-day',date===BJ().toISOString().slice(0,10)?'今天':date))
+        const label=date===today?'今天':date
+        entries.push(reuse(['day',row.id,label],()=>h('div','dm-day',label)))
       }
-      const el=bubble(row,t,matches.has(row))
-      if(sameId(row.id,focusId)){el.classList.add('current');focus=el}
-      fragment.append(el)
+      const current=sameId(row.id,focusId),matched=matches.has(row)
+      const el=reuse([row,current,matched,selecting()&&selected(row)],()=>bubble(row,t,matched))
+      if(current){el.classList.add('current');focus=el}
+      entries.push(el)
     }
-    reader.show([...fragment.children],t.rows.at(-1)?.id,keep&&same)
+    reader.show(entries,t.rows.at(-1)?.id,keep&&same)
     if(focus&&(!keep||!same)){
       log.scrollTop+=focus.getBoundingClientRect().top-log.getBoundingClientRect().top-(log.clientHeight-focus.offsetHeight)/2
       reader.update()
@@ -255,13 +250,17 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     count.textContent=query?'匹配到 '+list.length+' 组对话':'联系人 · '+list.filter(t=>t.peer!==UNROUTED&&t.peer!==UNSIGNED).length
     const before=contacts.scrollTop,mark=before>2&&anchor(contacts)
     pane.active=null
-    const hadFocus=contacts.contains(document.activeElement)
-    contacts.replaceChildren(...list.map(t=>contact(t,t===current)))
+    const focusedPeer=contacts.contains(document.activeElement)&&document.activeElement.dataset.mid
+    const reuse=pane.roster.reuse([S.epoch,S.me.id,S.look,S.peerLook,COMPANION])
+    pane.roster.sync(list.map(t=>contact(t,t===current,reuse)))
     if(!list.length)contacts.append(empty(query?'没有找到相符的私信':blank()))
     if(filterChanged)contacts.scrollTop=0
     else restore(contacts,mark,before)
     if(!keep&&!filterChanged)pane.active?.scrollIntoView({block:'nearest'})
-    if(hadFocus)pane.active?.focus({preventScroll:true})
+    if(focusedPeer&&!contacts.contains(document.activeElement)){
+      const target=Array.from(contacts.children).find(el=>el.dataset.mid===focusedPeer)||pane.active
+      target?.focus({preventScroll:true})
+    }
     drawThread(current,keep);readBottom()
   }
   narrow.addEventListener('change',()=>render(true))

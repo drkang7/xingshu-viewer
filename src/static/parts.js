@@ -9,7 +9,7 @@ function surface(w,h){
 }
 class Stack{
   constructor(img){
-    this.W=img.naturalWidth;this.H=img.naturalHeight;this.original=img
+    this.W=img.naturalWidth||img.width;this.H=img.naturalHeight||img.height;this.original=img
     const bitmap=surface(this.W,this.H)
     bitmap.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0)
     this.by={base:{img:bitmap,x:0,y:0,key:'base'}}

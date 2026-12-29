@@ -93,7 +93,7 @@ function actionBar(){
 function mark(r,node){
   const token=key(r)
   if(selection.has(token))selection.delete(token)
-  else selection.set(token,{ch,title:names[ch],id:r.id,who:sender(r),at:r.at,body:message(r),uid:sid(r)})
+  else selection.set(token,{ch,channel:channelKey(source(ch)),title:names[ch],id:r.id,who:sender(r),at:r.at,body:message(r)})
   node.classList.toggle('selected',selection.has(token))
   node.setAttribute('aria-pressed',String(selection.has(token)))
   actionBar()
@@ -138,7 +138,9 @@ function renderLetters(keep=false){
   if(!list)return
   const q=search.trim().toLowerCase()
   const matching=rows().filter(r=>(!from||sid(r)===from)&&(!q||caption(r).toLowerCase().includes(q)||String(r.id)===q.replace(/^#/,'')))
-  const entries=matching.map(item)
+  const reuse=letterReader.reuse([S.epoch,S.me.id,S.playing,S.demo,S.org,COMPANION,ch,selecting])
+  const entries=ch==='events'?matching.map(item):matching.map(r=>
+    reuse([r,sender(r),currentId===r.id,selection.has(key(r))],()=>item(r)))
   if(!entries.length)entries.push(empty(rows().length?'未找到相符的玉简':blank()))
   letterReader.show(entries,matching[0]?.id,keep)
   if(!keep&&currentId){
@@ -225,7 +227,13 @@ function wrap(ctx,s,width){
   return out
 }
 async function preview(){
-  const data=[...selection.values()]
+  // A selected post can be corrected while another channel is open.
+  // Keep the original selection order and any rows rolled out of the window.
+  const data=Array.from(selection.values(),v=>{
+    const source=v.ch==='events'?S.events:S.messages.get(v.channel)
+    const row=source?.find(r=>String(r.id)===String(v.id))
+    return row?{...v,who:sender(row),at:row.at,body:message(row)}:v
+  })
   if(!data.length)return
   const list=h('div','scroll');list.id='previews'
   const sensitive=data.some(v=>['dm','org','anonymous_dm'].includes(v.ch))

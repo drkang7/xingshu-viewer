@@ -123,7 +123,7 @@ body[data-phase=night] #scene:before{opacity:.72;background:linear-gradient(#273
 #popover .choice.active,#popover .choice:hover{color:var(--jade);background:#87dbcc14}
 #popover input{width:100%;accent-color:#b2e6cd}
 #popover p{display:flex;justify-content:space-between;font-size:13px;margin:12px 0 4px}
-#sights .marker{position:absolute;top:0;left:0;pointer-events:auto;will-change:transform;display:flex;align-items:center;gap:4px;white-space:nowrap;line-height:1.2;background:linear-gradient(90deg,transparent,#071c27bf 15%,#0c212bd1 85%,transparent);padding:4px 17px;color:#fff1cd;font:15px/1.35 var(--kai);text-shadow:1px 1px 3px #000}
+#sights .marker{position:absolute;top:0;left:0;transition:color .18s,filter .16s;pointer-events:auto;will-change:transform;display:flex;align-items:center;gap:4px;white-space:nowrap;line-height:1.2;background:linear-gradient(90deg,transparent,#071c27bf 15%,#0c212bd1 85%,transparent);padding:4px 17px;color:#fff1cd;font:15px/1.35 var(--kai);text-shadow:1px 1px 3px #000}
 .marker.hot:after{content:"";position:absolute;width:5px;height:5px;bottom:-6px;left:calc(50% - 3px);transform:rotate(45deg);background:#fff6cf;box-shadow:0 0 5px #ffd67b}
 #sights .marker.main,#sights .marker.love{font:600 17px/1.3 var(--serif);letter-spacing:.14em;padding:5px 25px}
 #sights .marker.main{color:#ffebbe}

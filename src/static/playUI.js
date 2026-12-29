@@ -1,4 +1,6 @@
 import {workFacts} from './settlement.js'
+import {deskRound,deskRewards} from './playOutcome.js'
+import {missedHit} from './battleReport.js'
 // Inline jade desk. Contents are drawn as nodes in the scene's existing DOM.
 // All titles, names and details received from the game stay plain text.
 import {S,h,btn,icon,pic,limit,plain,ugc} from './core.js'
@@ -134,7 +136,7 @@ export function pages(rows,fn,size=8,label='条目'){
   return holder
 }
 const skip=k=>/token|secret|authorization|invite|bind_code|^code$|password|cookie|idem_key|session_id|credential|signature|memo_preview_ugc/i.test(k)
-const captionFor=k=>has(labels,k)?labels[k]:tr(k)
+const captionFor=k=>k==='manyParticipants'?'多人交锋':has(labels,k)?labels[k]:tr(k)
 const detailLabel=(k,v,names)=>{
   if(k==='text'||k==='fenced')return text(v,'')
   if(typeof v==='number'&&Number.isFinite(v))return fmt(v)
@@ -165,7 +167,7 @@ export function detail(r,data,title='',open=false){
     return pages(kv,([k,v],i)=>{
       const atom=typeof v!=='object'||/_ugc$/.test(k)
       const label=Array.isArray(obj)?(atom?'第 '+(i+1)+' 项':text(v.name||v.title_ugc||v.display_name_ugc||v.summary||v.note,'第 '+(i+1)+' 项')):
-        (names.get(k)||captionFor(k))
+        k==='loot_stones'&&obj.place_id&&obj.beast_id?'地上遗落灵石':names.get(k)||captionFor(k)
       if(atom)return info(label,detailLabel(k,v,names))
       const sub=Array.isArray(v)?v.length+' 项':text(v,'')
       return fold(lines(label,sub!==label?limit(sub,44):''),()=>rows(v,depth+1))
@@ -184,7 +186,7 @@ export function receiptArt(r,entry,cls='xp-icon'){
   if(entry.path==='train')return itemPic({kind:'lesson',track:d.track||entry.mode},cls)
   if(entry.path==='contract')return itemPic('contract',cls)
   if(entry.path==='fight'){
-    const encounter=d.round_report||d.last_round
+    const encounter=deskRound(d,entry.pending,entry.path,{mode:entry.mode})
     const beast=list(encounter?.members).find(o=>o.beast)
     if(beast)return art(r,beast,'',cls)
     if(entry.mode!=='hunt')return itemPic({key:'sword',name:'灵剑'},cls)
@@ -210,35 +212,45 @@ export function combatFacts(data,prior=''){
   for(const note of notes)if(note!==prior)out.push(copy(note))
   return out
 }
-function combatSettlement(r,d,prior){
+function combatSettlement(r,d,prior,pending,path,command){
   const nodes=[],shown=new Set()
-  for(const payload of ownBurstSources(d,r.id)){
+  for(const payload of ownBurstSources(d,r.id,pending,path,command)){
     for(const n of combatFacts(payload,prior)){
       if(shown.has(n.textContent))continue
       shown.add(n.textContent);nodes.push(n)
     }
-    for(const hit of list(payload.hits)){
+    for(const hit of payload.timeout?[]:list(payload.hits)){
       const facts=combatFacts(hit,prior)
       if(!facts.length)continue
-      const title=hit.target?namesFor(r).get(hit.target)||hit.target:''
-      nodes.push(stack(title&&mini('目标 · '+title),facts))
+      const target=hit.target||hit.target_id
+      const title=target?namesFor(r).get(target)||text(hit.target_name||target):''
+      const label=lines(title&&'目标 · '+title,missedHit(hit,payload))
+      nodes.push(stack(label&&mini(label),facts))
     }
   }
   return nodes.length?h('div','xp-bill',caption('交锋实录'),...nodes):null
 }
-export function report(r,entry){
+export function report(r,entry,command={mode:entry.mode}){
   const d=entry.data||{},won=entry.receipt?.won
-  const status=entry.uncertain?'待核对':!entry.ok?'未成':entry.pending?'待结算':won===true?'得胜':'已回执'
+  const round=deskRound(d,entry.pending,entry.path,command)
+  const pending=entry.ok&&!entry.receipt&&(entry.pending||!round&&d.combat?.submitted)
+  const status=entry.uncertain?'待核对':won===false?'失利':!entry.ok?'未成':pending?'待结算':won===true?'得胜':'已回执'
+  const mood=entry.uncertain||pending?'':won===false||!entry.ok?'warn':won===true||!round&&entry.path!=='fight'?'ok':''
+  const b=entry.receipt
+  const strikes=fieldLines(d)
+  // Compact cards keep a full one-line message. In the expanded view the
+  // verdict and gains already have their own places, so show them once.
+  const summary=b?lines(b.round!=null?'第 '+b.round+' 轮':'',b.target,b.note!==b.title&&b.note):entry.message||'收到回执。'
   const n=stack(h('div','xp-result',
     receiptArt(r,entry,'xp-icon xp-big'),
     h('div','xp-opttext',mini(lines(entry.at,status)),h('strong','',entry.title||'行动'))),
-    hint(entry.message||'收到回执。',entry.ok?'ok':'warn'),
+    summary&&hint(summary,mood),
     workFacts(entry.path,d).map(([name,value])=>info(name,value)),
-    fieldLines(d).map(s=>copy(s)),
+    strikes.map(s=>copy(s)),
     custody(d.forming).map(o=>info(o.title,o.ready?'已定形':o.due)),
-    entry.receipt?.rewards?.map(o=>info(o.label,o.value)))
-  if(entry.path==='fight'||d.round_report||d.last_round||d.combat?.last_round){
-    const facts=combatSettlement(r,d,entry.message)
+    deskRewards(b,strikes).map(o=>info(o.label,o.value)))
+  if(entry.path==='fight'||round){
+    const facts=combatSettlement(r,d,b?.note||entry.message,pending,entry.path,command)
     if(facts)n.append(facts)
   }
   if(entry.order?.length)n.append(h('div','xp-bill',caption('下令时',r.demo?'本页演练':'提交内容'),

@@ -6,6 +6,19 @@
 
 Windows 下载后先完整解压，双击「星枢观景台.exe」。想先试玩，选「仅看公开山河」。想看自家角色，选择含有 `.xian_v8` 的游戏目录。升级时请解压到新目录，保留原来的游戏目录和浏览器站点数据。
 
+## 3.1.0 · 一招一式
+
+[看七幕实景短片 · 22 秒，含游戏原声](https://github.com/drkang7/xingshu-viewer/releases/download/v3.1.0/xingshu-scene-preview.mp4)
+
+先试一次 **白虎截道**。按 **A** → **试试离线演练** → **观摩七幕**，在「选幕」里选第二幕。点进度条上的菱形，停在虎爪落下的一刻。按 **F** 看谁挡在你身前，再按一次看清三方的站位。按 **V** 开声。
+
+- **实景**　近战有进退，远程能看清来向。挡下、闪避和命中的提示跟着受招的人走。按 **R** 打开江湖剧场，选「慢看」「自然」或「利落」调整下一次现场动作的节奏。
+- **复看**　从 **W** 的战报或 **R** 的江湖剧场进入「慢看」。空格暂停，↑↓ 换招，←→ 逐帧，Shift 配合左右键跳半秒，Page Up 和 Page Down 翻幕。触屏可以点菱形或在逐招菜单里选。点「1×」调速，点「净画」收起字幕。
+- **视角**　有本人参与且适合手部演出的镜头可以按 **F** 切换，时刻保持不变。隐匿装扮、旁观及破境等镜头使用全景。慢看和实景的视角互相独立。剧场里的「留影」按点击时的实景视角制作，支持逐帧导出的浏览器会自动匹配镜头。
+- **战果**　回合结束后，按 **W** 看结果与实际到账的战利品。地上掉落、他人战果和待结算动作分开标明。实景遇到多场连战时会优先跟上最新战况，复看保留已收到的逐招细节。
+
+动作根据回执在本机演绎。缺少的胜负、伤害和掉落不会靠动画补写。演练使用内置示例，和正式记录分开。
+
 ## 3.0.2 · 我的战报
 
 按 **W** 或点左上角的 **战报**，可翻看前后场次、逐轮招式、护体变化和收到的战利品。可以挑一轮慢看，也可以回放整场。读到一半遇到下一场交锋，点提示才会切到新战报。
@@ -59,7 +72,7 @@ node tools/reel-codec.mjs ../codec-build ../xian-web
 python -B tests/test_manual.py
 ```
 
-安装 Python Playwright 和 Chromium 后可运行 `tests/scene_ui.py`、`tests/manual_ui.py`、`tests/play-ui.py --scene --pickers --roles`、`tests/review_ui.py` 与 `tests/reel_ui.py --out ../preview --all`。这些测试不需要游戏凭证。
+安装 Python Playwright 和 Chromium 后可运行 `tests/scene_ui.py`、`tests/manual_ui.py`、`tests/play-ui.py --scene --pickers --roles`、`tests/reviewControls.py`、`tests/reviewRotate.py`、`tests/theatre_ui.py movie 1152 648`、`tests/battle_ui.py`、`tests/review_ui.py` 与 `tests/reel_ui.py --out ../preview --all`。这些测试不需要游戏凭证。
 
 ## 1.8.0 · 妖兽图鉴
 

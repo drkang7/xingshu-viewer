@@ -7,24 +7,45 @@ const file='viewer.appearance.3'
 let conf={}
 try{conf=JSON.parse(localStorage.getItem(file)||'{}')||{}}catch{}
 const seen=['large','calm','technical']
+const paces={linger:'慢看',natural:'自然',swift:'利落'}
+const pace=()=>Object.hasOwn(paces,conf.pace)?conf.pace:'natural'
 const active=k=>conf?.[k]===true
 const apply=()=>{
+  S.actionPace=pace()
   S.calm=active('calm')
   S.technical=active('technical')
   for(const k of seen)document.documentElement.dataset[k]=active(k)?'on':'off'
   emit('display')
 }
 apply()
-function flip(k){
-  conf={...conf,[k]:!active(k)}
-  try{localStorage.setItem(file,JSON.stringify(Object.fromEntries(seen.map(key=>[key,active(key)]))))}catch{}
+function save(settings){
+  conf={...conf,...settings}
+  const flags=Object.fromEntries(seen.map(key=>[key,active(key)]))
+  try{localStorage.setItem(file,JSON.stringify({...flags,pace:pace()}))}catch{}
   apply()
+}
+export function paceOptions(heading='行动节奏'){
+  const bar=h('div','chips prefs pace-options',h('span','subtle',heading))
+  bar.setAttribute('role','group')
+  bar.setAttribute('aria-label',heading)
+  const notes={linger:'放慢招式，留出看清细节的时间',natural:'按招式原有的节奏演绎',swift:'加快过招，缩短等待'}
+  const paint=()=>{
+    for(const button of bar.querySelectorAll('button'))button.setAttribute('aria-pressed',String(button.dataset.pace===pace()))
+  }
+  for(const [id,label] of Object.entries(paces)){
+    const button=btn('chip',label,()=>{save({pace:id});paint()})
+    button.title=notes[id]+' · 下次行动生效'
+    button.dataset.pace=id
+    bar.append(button)
+  }
+  paint()
+  return bar
 }
 const options=[['large','放大正文'],['calm','减少动效'],['technical','技术模式']]
 export function switches(){
   const holder=h('div','chips prefs')
   for(const [id,label] of options){
-    const button=btn('chip',label,()=>{flip(id);paint()})
+    const button=btn('chip',label,()=>{save({[id]:!active(id)});paint()})
     const paint=()=>{
       button.setAttribute('aria-pressed',String(active(id)))
       button.textContent=(active(id)?'✓ ':'')+label
@@ -76,8 +97,9 @@ export function resourcesBlock(){
 }
 export function controls(){
   const role=pilot.current()
-  const box=section('偏好与连接',switches(),
-    h('p','desc','技术模式可展开脱敏后的现场、角色和物品原始字段。'),
+  const box=section('偏好与连接',paceOptions(),
+    h('p','desc','下一次行动起调整现场节奏，剧场里也能切换。回看时点「1×」单独调速。'),
+    switches(),h('p','desc','减少动效会停在关键姿势。技术模式可查看脱敏后的详细数据。'),
     row('身份',S.guest?'公开观景':(role?role.demo?'离线演练':'真人操控':'只读观战')+' · '+(S.me.name||'连接中')),
     row('即时连接',S.demo?'仅本地':S.guest?'公开快照':role&&!pilot.auto?'自动刷新已暂停':S.live?'天音相连':'定时快照'),
     row('最近同步',S.lastSuccess?new Date(S.lastSuccess).toLocaleTimeString('zh-CN',{hour12:false}):'等待初次响应'),

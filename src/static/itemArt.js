@@ -494,21 +494,68 @@ const art=sheet=>{
   }
   return images.get(sheet)
 }
-export function warmItem(item,detail=null){
+// A sword, axe, pick or brush can enter the frame immediately. Decode
+// just these hand-held atlases away from the first synchronous draw.
+const racks=new Map()
+async function warmSheet(sheet){
+  if(typeof Image!=='function')return false
+  const rack=racks.get(sheet)
+  if(rack&&!rack.fallback)return rack.ready
+  if(!rack&&globalThis.createImageBitmap&&['blades','workshop','salvage'].includes(sheet)){
+    const slot={}
+    racks.set(sheet,slot)
+    slot.ready=fetch(path(sheet),{credentials:'omit'})
+      .then(r=>r.blob()).then(data=>createImageBitmap(data))
+      .then(bitmap=>{slot.bitmap=bitmap;return true})
+      .catch(()=>{slot.fallback=true;return art(sheet).decode().then(()=>true,()=>false)})
+    return slot.ready
+  }
+  return art(sheet).decode().then(()=>true,()=>false)
+}
+function drawable(sheet){
+  const slot=racks.get(sheet)
+  if(slot&&!slot.fallback)return slot.bitmap
+  const image=art(sheet)
+  return image?.complete&&image.naturalWidth?image:null
+}
+export async function warmItem(item,detail=null){
   const entry=itemInfo(item,detail)
-  const images=[art(entry.sheet)]
-  if(entry.knot)images.push(art(entry.knot.sheet))
-  return images.every(Boolean)?Promise.all(images.map(img=>img.decode())).then(()=>true,()=>false):Promise.resolve(false)
+  const parts=[warmSheet(entry.sheet)]
+  if(entry.knot)parts.push(warmSheet(entry.knot.sheet))
+  return (await Promise.all(parts)).every(Boolean)
+}
+// At different camera distances a thin sword or a flower may occupy only
+// a few dozen pixels. Filter the isolated sprite to a stable scale first,
+// keeping interpolation away from the adjacent cells of the atlas.
+const details=new Map()
+function closeUp(sheet,index,source,sw,sh,u,v,ratio){
+  let level=0
+  while(level<4&&ratio<.59){level++;ratio*=2}
+  const key=sheet+':'+index+':'+level
+  if(details.has(key))return details.get(key)
+  const sprite=document.createElement('canvas')
+  sprite.width=Math.ceil(sw/2**level);sprite.height=Math.ceil(sh/2**level)
+  const ctx=sprite.getContext('2d',{willReadFrequently:true})
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(source,u,v,sw,sh,0,0,sprite.width,sprite.height)
+  if(details.size>=20)details.delete(details.keys().next().value)
+  details.set(key,sprite)
+  return sprite
 }
 export function drawItem(ctx,item,x,y,w,h,detail=null){
-  const {sheet,index,knot,mount}=itemInfo(item,detail),image=art(sheet)
-  if(!ctx||!image?.complete||!image.naturalWidth||!(w>0&&h>0))return false
+  const {sheet,index,knot,mount}=itemInfo(item,detail),image=drawable(sheet)
+  if(!ctx||!image||!(w>0&&h>0))return false
   const [u,v,sw,sh]=frames[sheet][2][index]
   const size=Math.min(w/sw,h/sh)
-  ctx.drawImage(image,u,v,sw,sh,x+(w-sw*size)/2,y+(h-sh*size)/2,sw*size,sh*size)
+  const filter=ctx.imageSmoothingQuality
+  const t=ctx.getTransform()
+  const tile=closeUp(sheet,index,image,sw,sh,u,v,size*Math.hypot(t.a,t.b))
+  if(filter!=='low')ctx.imageSmoothingQuality='low'
+  ctx.drawImage(tile,x+(w-sw*size)/2,y+(h-sh*size)/2,sw*size,sh*size)
+  if(filter!=='low')ctx.imageSmoothingQuality=filter
   if(knot){
-    const decoration=art(knot.sheet)
-    if(decoration?.complete&&decoration.naturalWidth){
+    const decoration=drawable(knot.sheet)
+    if(decoration){
       const p=sprite(knot,mount,{sheet,index}),side=Math.min(w,h)
       ctx.drawImage(decoration,p.x,p.y,p.w,p.h,x+(w-side)/2+side*p.left,y+(h-side)/2+side*p.top,side*p.width,side*p.height)
     }

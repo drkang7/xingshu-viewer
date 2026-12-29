@@ -1,4 +1,6 @@
-import {judgeRound} from './battleReport.js'
+import {missedHit,moveName} from './battleReport.js'
+import {replayFrame,roundResult,deskRewards} from './playOutcome.js'
+import {itemCatalog} from './itemArtCatalog.js'
 import {h,icon,emit} from './core.js'
 import {battleName,latestReceipt,openingStrikes,list,fmt,text,display,tr,getZone,roundKey,person} from './playRules.js'
 import {lines,pct,remaining,byId,preflight,initial,shortError,outcome} from './playModel.js'
@@ -51,36 +53,45 @@ export function combatClock(c,b){
 }
 function strike(r,last,a){
   const who=id=>battleName(r,id,last)
-  const targets=Array.isArray(a.targets)?a.targets.map(who):a.targets?[who(a.targets)]:[]
-  const title=line(h('b','',who(a.id)),badge(actName(a.mode),a.id===r.id?'ok':''),mini(targets.length?'→ '+targets.join('、'):''))
-  const marks=lines(a.perfect&&'完美',a.exposed&&'露出破绽',a.timeout&&'超时',a.injury&&'负伤 '+text(a.injury),
-    a.routed&&'震退至 '+getZone(r,a.routed),a.body_dead&&'肉身陨落',a.escape!=null&&((a.escape?'脱身':'突围受阻')+' '+pct(a.chance)))
-  const dice=Array.isArray(a.dice)?a.dice:[]
+  const actor=a.id||a.actor_id
+  const hits=a.timeout?[]:list(a.hits)
+  const targets=Array.isArray(a.targets)?a.targets:a.targets?[a.targets]:[]
+  const label=moveName(a)
+  const title=line(h('b','',who(actor)),badge(label==='交招'?actName(a.mode):label,actor===r.id?'ok':''),mini(targets.length&&!a.timeout?'→ '+targets.map(who).join('、'):''))
+  const marks=lines(!a.timeout&&a.perfect&&'完美',a.exposed&&'露出破绽',!a.timeout&&!hits.length&&a.missed&&'未中',
+    a.injury?'负伤 '+text(a.injury):'',a.routed&&'震退至 '+getZone(r,a.routed),
+    a.body_dead&&'肉身陨落',a.defeated_by&&'败于 '+who(a.defeated_by),a.escape!=null&&((a.escape?'脱身':'突围受阻')+(a.chance!=null?' '+pct(a.chance):'')))
+  const dice=!a.timeout&&Array.isArray(a.dice)?a.dice:[]
   const result=h('div','xp-strike',title,
-    dice.length?h('div','xp-dice',
+    dice.length||a.ward!=null?h('div','xp-dice',
       dice.map((v,i)=>{const mark=h('i',v?'xp-hit':'');mark.title='第 '+(i+1)+' 槽'+(v?'成功':'未成');return mark}),
-      mini('成功 '+(a.successes??dice.filter(Boolean).length)+' / '+dice.length+' 槽'),
+      dice.length?mini('成功 '+(a.successes??dice.filter(Boolean).length)+' / '+dice.length+' 槽'):null,
       a.ward!=null?mini('护体 '+pct(a.ward)):null):null,
     marks&&copy(marks))
-  const items=lines(Array.isArray(a.manuals)?a.manuals.map(o=>who(text(o))).join('、'):text(a.manuals,''),a.weapon_id&&who(a.weapon_id),a.item_id&&who(a.item_id))
-  if(items)result.append(mini(items))
+  const key=typeof a.weapon==='string'?a.weapon:a.weapon?.key||a.weapon?.item_key
+  const weapon=text(a.weapon?.name,'')||(a.weapon_id?who(a.weapon_id):key&&itemCatalog.find(o=>o.key===key)?.label)
+  const items=lines(Array.isArray(a.manuals)?a.manuals.map(who).join('、'):text(a.manuals,''),weapon,a.item_id&&who(a.item_id))
+  if(items&&!a.timeout)result.append(mini(items))
   result.append(...combatFacts(a))
-  for(const hit of list(a.hits)){
-    const blocked=hit.blocked===true?'格挡':hit.blocked===false?'破防':'交招'
-    result.append(line(badge((hit.pursuit?'追击 · ':'')+blocked,hit.blocked?'ok':'warn'),
-      h('span','',who(hit.target)),mini(hit.impact!=null?'冲击 '+pct(hit.impact):'')))
+  for(const [i,hit] of hits.entries()){
+    const missed=missedHit(hit,a)
+    const label=missed||(hit.blocked===true?'格挡':hit.blocked===false?'破防':hit.hit===true?'命中':'交招')
+    const target=hit.target||hit.target_id||targets[i]||(targets.length===1?targets[0]:null)
+    result.append(line(badge((hit.pursuit?'追击 · ':'')+label,missed?'':hit.blocked?'ok':'warn'),
+      h('span','',target?who(target):text(hit.target_name,'未知目标')),mini(!missed&&Number.isFinite(hit.impact)?'冲击 '+pct(hit.impact):'')))
     result.append(...combatFacts(hit))
+    if(missed)continue
     for(const [id,n] of Object.entries(hit.intercepted||{}))result.append(info(who(id)+' 代挡',pct(n)))
   }
   for(const [id,n] of Object.entries(a.manual_gains||{}))result.append(info(who(id)+' 领悟','+'+fmt(n)+'%'))
   return result
 }
 // A local replay goes straight to the stage, never back through pilot.send.
-export function replayRound(r,last,label='回看这轮交锋'){
+export function replayRound(r,last,label='回看这轮交锋',data={}){
   if(!Array.isArray(last?.actions)||!last.actions.length)return null
   const button=quiet(label,()=>replay({
     id:'record-'+(last.combat_id||r.id)+'-'+last.round,kind:'combat_round',source:r.demo?'practice':'action',
-    actor_id:r.id,zone_id:last.zone_id,summary:last.summary,at:last.at,result:{round_report:last}
+    actor_id:r.id,zone_id:last.zone_id,summary:last.summary,at:last.at,result:{round_report:replayFrame(last,r.id,data)}
   },true),'play')
   button.title='只回放本轮画面，不会再次下令'
   return button
@@ -90,15 +101,17 @@ export function battleHistory(r,opened=false){
   const last=r.look.combat?.last_round||r.look.last_round
   const history=r.reports?.length?r.reports:last?[last]:[]
   const n=stack()
-  const result=last&&judgeRound(last,r.id,{...last,...last.result,...last.receipt})
-  if(result?.end&&result.tone!=='even'&&!b){
+  const result=history.length&&roundResult(history[0],r.id)
+  if(result?.end&&!b){
     n.append(caption(result.title))
   }
-  if(b)n.append(h('div','xp-result',icon('sword',22),h('div','xp-opttext',h('b','',lines(b.title==='交锋结束'&&result?.end?result.title:b.title,b.target)),
-    mini(lines(b.round?'第 '+b.round+' 轮':'',b.at,b.note)))),...b.rewards.map(o=>info(o.label,o.value)),...(b.strikes||[]).map(s=>copy(s)))
-  if(history.length)n.append(caption('逐轮战报'),pages(history,(l,i)=>fold(
-    lines('第 '+l.round+' 轮',distance(l.range),l.finished?judgeRound(l,r.id,l).title:''),
-    ()=>stack(replayRound(r,l),pages(list(l.actions),a=>strike(r,l,a),5,'本轮交招'),detail(r,l,'本轮全录')),opened&&!i),5,'交锋轮次'))
+  if(b)n.append(h('div','xp-result',icon('sword',22),h('div','xp-opttext',h('b','',lines(b.title,b.target)),
+    mini(lines(b.round?'第 '+b.round+' 轮':'',b.at,b.note)))),...deskRewards(b,b.strikes).map(o=>info(o.label,o.value)),...(b.strikes||[]).map(s=>copy(s)))
+  if(history.length)n.append(caption('逐轮战报'),pages(history,(l,i)=>{
+    const verdict=roundResult(l,r.id)
+    return fold(lines('第 '+l.round+' 轮',distance(l.range),verdict.end||verdict.tone==='loss'?verdict.title:''),
+      ()=>stack(replayRound(r,l),pages(list(l.actions),a=>strike(r,l,a),5,'本轮交招'),detail(r,l,'本轮全录')),opened&&!i)
+  },5,'交锋轮次'))
   else if(!b)n.append(mini('眼前尚无已返回的战报。'))
   return n
 }
