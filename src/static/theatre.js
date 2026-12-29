@@ -23,7 +23,7 @@ export function rememberCast(d){
   for(const p of [...rows(d.here?.people),...rows(d.here?.pools),...rows(d.combat?.members)]){
     if(!p?.id||typeof p.id!=='string')continue
     // Retain just the identity and appearance across a room crossing or final round.
-    const e={id:p.id,name:castName(p),type:p.type,kind:p.kind,beast:isBeast(p),gender:p.gender}
+    const e={id:p.id,name:castName(p),type:p.type,kind:p.kind,beast:isBeast(p),gender:p.gender,resource:p.resource}
     if(!e.name&&!e.kind&&!e.type&&!e.beast)continue
     memo.delete(e.id);memo.set(e.id,e)
     if(memo.size>360)memo.delete(memo.keys().next().value)
@@ -36,7 +36,7 @@ function context(){
     if(p.id)known.set(p.id,p)
     if(p.key)known.set(p.key,p)
   }
-  for(const a of [S.world.actors,S.world.places,here().people,here().pools,here().places,here().ground,S.d.bag,S.d.manuals,S.d.combat?.members])for(const p of rows(a))add(p)
+  for(const a of [S.world.actors,S.world.places,here().people,here().pools,here().places,here().ground,S.d.bag,S.d.me_detail?.manuals,S.d.manuals,S.d.combat?.members])for(const p of rows(a))add(p)
   add(S.me)
   return {self:S.me.id,drill:!!(S.demo||S.d.combat?.drill||S.d.demo||S.playing?.demo||S.world.version==='演练'),
     get:key=>known.get(key)||S.detail.get(key)||memo.get(key)||(S.names.has(key)?{id:key,name:S.names.get(key)}:undefined),
@@ -80,6 +80,8 @@ function cues(b){
   }
   const act={
     hammer:[[.15,'flame',.6],[.478,'metal'],[.756,'metal',.9]],pages:[[.30,'paper'],[.54,'paper',.56]],
+    sky:[[.224,'wind',.45],[.548,'cast',.48]],inspect:[[.182,'wind',.37],[.524,'cast',.42]],
+    circulate:[[.263,'cast',.68],[.674,'wind',.69]],separate:[[.251,'flame',.49],[.428,'cast',.63],[.86,'chime',.74]],
     drink:[[.443,'water'],[.66,'heal',.66]],engrave:[[.27,'paper'],[.68,'chime',.68]],
     lotus:[[.33,'heal',.61]],temper:[[.226,'wind'],[.487,'wind',.79]],open:[[.24,'cast'],[.57,'chime',.66]]}
   const parts=sound[b.family]||(b.mode==='breed'?[[.29,'water'],[.54,'leaves']]:b.mode==='brew'?[[.19,'flame'],[.414,'cast',.49],[.854,'chime']]:
@@ -503,7 +505,7 @@ function rehearse(shot,replay,artFor,wait=null,fixedCast=false,self=S.me.id){
 function quietPose(b){
   if(b.rejected)return 0
   if(b.family==='forge'&&b.confirmed&&!b.failed&&b.prizes?.length&&['brew','forge','refine'].includes(b.mode))return .89
-  if(b.family==='harvest'&&b.confirmed&&!b.failed)return .67
+  if(b.family==='harvest'&&b.confirmed&&!b.failed)return b.mode==='mine'?.89:.67
   return .529
 }
 function sampleFrame(current,view,w,hgt,quiet,self,firstPerson,project,watchers){
@@ -666,7 +668,10 @@ export async function planMovie(ev,artFor,w,h,cast,lens={}){
   const trim=['waveFx3','embersFx2','embersFx3','tools1','tools2','tools7']
   for(const b of shot.beats){
     if(b.family==='build')trim.push('props0','props1','props2','props3','props8','town3')
-    if(b.family==='harvest')trim.push('props3','props5','props6')
+    if(b.family==='harvest'){
+      trim.push('props3','props5','props6')
+      if(b.minted)wait.push(warmItem({key:'stones'}))
+    }
     if(b.family==='move')trim.push('props1')
     if(b.mode==='trap')trim.push('props7')
     if(b.family==='forge'||b.family==='smoke')wait.push(warmItem({key:'fine_iron'}))

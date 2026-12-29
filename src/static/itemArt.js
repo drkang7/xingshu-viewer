@@ -46,6 +46,7 @@ const alias=new Map(Object.entries({
   '灵石脉':'stones','破妄符':'truth_talisman','基础丹炉':'pill_furnace','紫铜丹炉':'pill_furnace',
   '基础炼器台':'forge_table','基础符笔':'rune_brush','符纸':'talisman_paper','空简':'jade_slip',
   '草药':'spirit_herb','朱砂纸':'talisman_paper','赤铜矿':'red_copper','铁矿':'spirit_ore',
+  '玄铁':'fine_iron','玄铁锭':'fine_iron','玄铁矿':'spirit_ore',
   '月莲':'moon_lotus','妖兽内丹':'demon_core','灵藻':'glow_kelp','储物袋':'pouch','灯盏':'lantern'
 }))
 const read=v=>typeof v==='string'?v.slice(0,192).normalize('NFKC').trim().toLowerCase():''

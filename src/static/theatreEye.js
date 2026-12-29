@@ -52,6 +52,43 @@ function filmMotion(action){
     jewel:.04*sin(t*3.8)-.056*flex,lace:.06*sin(t*2.71+.231)-.026*flex,
     lean:.008*carry*resting,cloth:.019*sin(t*2.5+.4)+.052*flex,locks:.022*sin(t*1.85)}}
 }
+// Finger closure leads the wrist when taking an object, then relaxes
+// as the palm opens. Transfer the gesture to the same hand anchors that
+// the object renderer samples at the point of release.
+function openPalm(b,u){
+  if(!b||b.rejected||b.timeout)return
+  if(b.family==='train'){
+    if(b.mode==='equip'){
+      const give=env(u,.09,.31,.381,.689)
+      const draw=env(u,.376,.682,.73,.975)
+      return {extend:.221*give+.031*draw,roll:.123*give-.108*draw,
+        curl:.097*give-.155*env(u,.43,.62,.714,.946),pull:.08*draw}
+    }
+    if(b.studyForm==='sky'){
+      const rise=env(u,.067,.32,.57,.79),settle=env(u,.551,.765,.828,.965)
+      return {extend:.327*rise-.028*settle,roll:.143*rise-.075*settle,
+        curl:.173*rise-.118*settle,pull:.021*settle}
+    }
+    if(b.studyForm==='material'){
+      const present=env(u,.138,.309,.731,.961),turn=env(u,.303,.574,.632,.824)
+      return {extend:.162*present+.083*turn,roll:.031*present-.147*turn,
+        curl:.091*present-.135*env(u,.409,.598,.637,.791),pull:.026*turn}
+    }
+    if(b.mode==='study'){
+      const spread=env(u,.088,.283,.748,.934)
+      const page=env(u,.319,.447,.473,.52)+.8*env(u,.547,.665,.689,.761)
+      return {extend:.148*spread+.036*page,roll:-.07*spread+.075*page,
+        curl:.027*spread-.064*page,pull:.014*page}
+    }
+  }
+  if(b.family==='forge'&&b.mode==='refine'){
+    const drop=env(u,.065,.213,.239,.354),rise=env(u,.219,.433,.483,.673)
+    const gather=env(u,.495,.687,.731,.825),receive=env(u,.688,.839,.924,1)
+    return {extend:.107*drop+.241*rise-.043*gather+.157*receive,
+      roll:-.102*drop+.16*rise-.154*gather+.023*receive,
+      curl:.064*drop+.142*rise-.167*gather+.091*receive,pull:.048*gather}
+  }
+}
 // The wrist sheet ends at a natural hem. When the controls lift the
 // sleeve, carry the threads into shadow along their weave. This is a
 // small static lining, sampled once per costume, behind the posed cuff.
@@ -92,7 +129,7 @@ function lining(sheet){
 }
 export function drawEye(over,action,{self,width:W,height:H,small,cam={mx:0,my:0},
   floor:B=H,gear='',night=false,cult=false,movement}){
-  const beat=action?.beat,own=beat?.actor===self
+  const beat=action?.beat,own=!!beat&&beat.actor===self
   if(beat?.mode==='end'&&action.shot.beats.some(q=>q.actor===self&&q.mode==='death'))return
   const strike=own&&beat.family==='battle'&&!beat.aim&&!beat.timeout&&!beat.rejected&&
     ['attack','hunt','kill','counter','strike','spar','rob','chase'].includes(beat.mode)
@@ -102,7 +139,7 @@ export function drawEye(over,action,{self,width:W,height:H,small,cam={mx:0,my:0}
     (/镇世|剑|神兵|锋|刃|刀/.test(gear)||!!beat?.weapon||!!parry)
   const held=blade&&(own?beat.grip:parry?beat.replyGrip:null)
   const type=gripType(held)
-  const tool=own&&!!beat.grip&&beat.family!=='battle'&&!beat.rejected&&!action.target
+  const tool=own&&!!beat.grip&&beat.mode!=='refine'&&beat.family!=='battle'&&!beat.rejected&&!action.target
   const fist=blade||tool||bow
   const art=fist?'handblade':'palm'
   const bar=movement?0:Math.min(1,Math.max(0,(H-B)/(.137*H)))
@@ -115,12 +152,13 @@ export function drawEye(over,action,{self,width:W,height:H,small,cam={mx:0,my:0}
   const sheet=handSheet(art)
   if(!sheet)return
   const {p,enter}=movement?movement(art):filmMotion(action)
-  const bones=solve(sheet,p)
+  const handwork=own&&!fist&&!action.notice?openPalm(beat,action.u):null
+  const flex=q=>q?{...p,paws:q.curl,reach:q.extend*24,neck:0}:p
+  const bones=solve(sheet,flex(handwork))
   const size=action?.stage,R=size?.right||W
   if(action)action.wristFloor=B
   const b=bones.grip,w=sheet.W,a=sheet.H
-  const at=(x,y)=>[b.x+b.c*x-b.s*y-w,b.y+b.s*x+b.c*y-a]
-  const end=fist?at(23,21):at(330,158),palm=fist?at(801,397):at(498,291)
+  const at=(x,y,g=b)=>[g.x+g.c*x-g.s*y-w,g.y+g.s*x+g.c*y-a]
   const melee=blade&&(own||parry)&&action.contact
   const restScale=Math.min(h,(size?.span||W)*(fist?.62:.48),B*(fist?.64:.55))/a
   // The cropped edge of a sleeve stays outside the frame. Rotate about
@@ -134,16 +172,20 @@ export function drawEye(over,action,{self,width:W,height:H,small,cam={mx:0,my:0}
     const gesture=(acting&&!retreat&&!lost&&!yieldHand||parry||guard)
     const pole=type==='spear',maul=type==='hammer'
     const arc=type?gripArc(type,u,parry):null
-    const tipAt=arc?at(arc.x,arc.y):end
+    const work=handwork&&u!==action.u?openPalm(beat,u):handwork
+    const pivot=work&&work!==handwork?solve(sheet,flex(work)).grip:b
+    const tipAt=arc?at(arc.x,arc.y):fist?at(23,21):at(330,158,pivot)
+    const palm=fist?at(801,397):at(498,291,pivot)
     const thrust=gesture?env(u,pole?.301:maul?.313:.227,.492,.562,maul?.937:pole?.815:.91)*(beat?.aim?.26:1):0
     const wind=acting&&!retreat&&!lost&&!yieldHand?env(u,.044,.267,.325,.481):0
     const recoil=(guard||beat?.target===self&&beat.hit&&!action.guards.length)?env(u,.488,.566,.611,.818):0
     const fled=retreat&&(beat.escape??beat.escapable)
-    const pull=retreat?(fled?phase(u,.17,.74):env(u,.11,.343,.459,.938)):0
+    const pull=work?work.pull/.244:retreat?(fled?phase(u,.17,.74):env(u,.11,.343,.459,.938)):0
     const shock=lost?env(u,.15,.318,.372,.527):retreat&&fled===false?env(u,.443,.493,.51,.623):0
     const drop=lost?.85*phase(u,.353,.951):yieldHand?.28*phase(u,.155,.794):0
     let angle=(blade?(pole?.045:maul?.119:.313)*wind-.076*thrust:.129*recoil+.117*wind-.116*thrust)+.127*shock-.181*drop
     let scale=restScale*(1+.17*thrust-.036*wind)
+    if(work){angle=work.roll;scale=restScale*(1+work.extend)}
     const origin=(r,k)=>[R+edgeX+Math.max(4,5+k*(p.drift*2.35+cam.mx*15-343*sin(r)))+h*(pull*.244+shock*.073+(pole?.411*wind:0)),
       edgeY+Math.max(4,6+k*(cam.my*9-p.rise*2.33-p.reach*.9+Math.max(0,sin(r))*(blade?472:762)))+h*(.175*enter+recoil*.13+drop+pull*.093-.071*shock)]
     if(melee&&(beat.hit||beat.missed)&&thrust>.001){

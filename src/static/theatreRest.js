@@ -5,6 +5,7 @@ import {paintGround,workContact} from './theatreRites.js'
 import {lightOf,shadow,warmBrushes,haze} from './theatreLight.js'
 
 import {phase,env} from './theatrePoses.js'
+import {miningResource} from './theatreEvents.js'
 
 const {sin,cos}=Math
 const rows=v=>Array.isArray(v)?v:[]
@@ -20,8 +21,7 @@ export function occupation(d,me,age=0){
   if(live(g,age)){
     const key=g.pool_id||g.target_id
     const pool=key&&rows(d.here?.pools).find(p=>p?.id===key)
-    const resource=pool?.resource||pool?.name||g.pool_name||g.name||g.resource
-    return /铁矿|矿脉|矿场|矿石|晶矿|石脉|灵矿|(?:^|_)(?:mine|ore|iron|stone)(?:_|$)/i.test(resource)?'ore':'gather'
+    return miningResource(g,pool)?'ore':'gather'
   }
   if(live(d.dismantling,age))return 'dismantle'
   if(live(d.preparing_org,age))return 'prepare'

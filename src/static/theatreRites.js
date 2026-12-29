@@ -1,18 +1,20 @@
 // Everyday stage business. Work and effects share the same contact points.
 // Stationary props use the floor as their origin. Carried props use the palms.
 // All timings are sampled from the beat, including debris and held results.
+import {asset} from './core.js'
 import {mix,unit,phase,env} from './theatrePoses.js'
 import {itemInfo} from './itemArt.js'
 import {drawMounted} from './theatreDancer.js'
-import {drawObject,drawArt,point,vec,arc,gust,sweep,sparks,haze,ring,linear,line,dot,shine,seed,shadow,palette} from './theatreLight.js'
+import {drawObject,drawArt,point,vec,arc,gust,sweep,sparks,haze,ring,linear,line,dot,shine,seed,shadow,palette,spell} from './theatreLight.js'
 const {PI,sin,cos}=Math
 const inks=new Set(['talisman','copy','inscribe','erase','create_manual','stele'])
-const hammer=new Set(['forge','refine'])
+const hammer=new Set(['forge'])
 const tools={stele:'props0',portal:'props1',cave:'props2',room:'props2',garden:'props3',hall:'props8',venue:'town3',org:'props8'}
 const pt=(x,y)=>({x,y})
 const surface=344
 const blow=[.478,.756]
 const mine=pt(500,-390),rim=pt(473,-311)
+const bath=pt(462,-307)
 // The request may name a proposed ingredient, buyer or reward. Show the
 // work, but only deliver a result on an affirmative receipt.
 const finished=b=>b.confirmed===true&&!b.failed&&!b.pending&&!b.rejected
@@ -122,8 +124,13 @@ function impact(c,p,u,ore=false,cool=false){
   }
 }
 
-// A clear striking face, with a forged horn, iron straps and a wooden block.
-// The billet physically shortens in height and lengthens along the anvil.
+// Each implement has a physical anchor in the native plate. The pan's
+// rim, the top of the iron and the desk do not follow a swinging wrist.
+function plate(c,sheet,box,x,y,k){
+  const [left,top,w,h]=box
+  c.drawImage(sheet,left,top,w,h,(left-x)*k,(top-y)*k,w*k,h*k)
+}
+// The billet flattens under both blows, above an unchanging striking face.
 function anvil(c,{u,beat:b}){
   const broken=b.family==='smoke'
   const k=env(u,.018,.126,.932,.995)
@@ -134,28 +141,13 @@ function anvil(c,{u,beat:b}){
   const finish=made&&!broken?phase(u,.807,.847):0
   shadow(c,pt(513,0),549,k)
   c.save();c.globalAlpha*=k;c.translate(500,-surface)
-  const wood=linear(c,-124,0,136,0,['#3a1b1c','#884332','#a96038','#793827','#44201e','#220f18'])
-  shape(c,'M-111 158 Q-114 144 9 139 Q124 137 132 152 L135 325 Q27 351 -118 327 Z',wood,'#36191c',5)
-  for(let j=0;j<14;j++){
-    const x=-109+j*17.9
-    path(c,[[x,164],[x+5*seed(j),261],[x-3,329]],j%3?'#32151c':'#f8bc73',2+j%4,.39)
+  const sheet=asset('atelier')
+  if(sheet)plate(c,sheet,[650,86,578,531],1004,116,surface/476)
+  if(fine){
+    path(c,[[-116,-4],[44,-6],[144,-4]],'#baf7ff',3,.94)
+    haze(c,pt(0,64),126,77,'#8cbeff',.52)
+    shine(c,pt(13,75),19,'#c4f4ff',.79,.21)
   }
-  const brass=linear(c,-127,0,136,0,fine?['#605565','#d1d4e1','#feffd9','#d8dbea','#6d6e83']:['#59332b','#b37747','#f3c986','#93603e','#553027'])
-  const steel=linear(c,-153,0,167,0,['#222432','#717483','#383845','#22212b','#434252','#1b1821'])
-  for(const y of [171,291]){
-    shape(c,`M-119 ${y} q114 23 255 -1 v23 q-123 25 -255 0 Z`,steel,'#231920',4)
-    shape(c,`M-117 ${y+2} q114 22 252 -1`,null,brass,3)
-    for(const x of [-91,-27,57,117])dot(c,pt(x,y+21-x*x*.00062),5,5,brass)
-  }
-  const edge=linear(c,0,-8,0,62,['#c0c4d2','#8e9ba8','#49515f','#242334'])
-  shape(c,'M-107 4 L159 4 L148 48 Q75 61 74 100 Q73 117 115 132 L122 155 Q5 174 -102 155 L-92 134 Q-47 117 -51 84 Q-57 60 -105 54 Q-173 44 -199 15 L-108 23 Z',steel,'#1f1a26',5)
-  shape(c,'M-111 4 L158 4 L150 44 Q21 56 -109 44 Q-164 43 -199 15 L-114 23 Z',edge)
-  shape(c,'M-111 4 L-90 -7 L139 -7 L158 4 Z','#c4c2bb','#514850',2)
-  shape(c,'M-99 142 Q-4 157 112 139 M-84 131 Q4 143 103 128',null,brass,5)
-  shape(c,'M-35 79 L8 65 L51 79 L8 116 Z M-16 82 L8 74 L32 82 L8 100 Z',null,brass,4)
-  shape(c,'M-63 67 Q-35 72 -38 106 Q-46 122 -68 125 M95 68 Q67 80 82 112 Q88 121 96 121',null,brass,3)
-  shape(c,'M-90 9 L150 9 M-191 20 Q-123 41 -95 39',null,'#e0dfce',3)
-  if(fine)dot(c,pt(8,86),16,15,linear(c,0,71,0,100,['#c2fbff','#488ce8','#182376']))
   haze(c,pt(0,9),169,57,fine?'#379aff':'#ff5125',heat*.78)
   c.save();c.globalAlpha*=1-finish
   const d=ironThickness(u),r=68+2.37*(46-d)
@@ -182,6 +174,104 @@ function anvil(c,{u,beat:b}){
   c.restore()
 }
 
+// A broad, open separation pan. Sediment drops into the lower crucible,
+// leaving the clear fraction suspended between the palms. No metal billet
+// and no hammer: the feed could equally well be leaf, resin or crystal.
+const clearLight=['#6e8294','#ccdcde','#fff6e9']
+function clarifier(c,{beat:b,u}){
+  const k=env(u,.02,.148,.892,.982)
+  if(!k)return
+  const fine=b.tool&&itemInfo(b.tool).key==='silver_table'
+  const col=b.separate?palette(b.separate):clearLight
+  const heat=env(u,.226,.414,b.failed?.456:.71,b.failed?.521:.863)
+  shadow(c,pt(bath.x,1),528,k)
+  c.save();c.translate(bath.x,bath.y);c.globalAlpha*=k
+  const sheet=asset('atelier')
+  if(sheet)plate(c,sheet,[10,145,609,420],317,191,-bath.y/358)
+  if(fine){
+    ring(c,pt(0,0),176,.149,'#c7fdff',.91,4)
+    haze(c,pt(0,66),178,66,'#b8efff',.41)
+  }
+  const water=linear(c,0,-22,0,20,[col[0],col[1],col[0]])
+  dot(c,pt(0,1),161,18,water,heat*.85)
+  for(let i=0;i<3;i++){
+    const t=(u*4.34+i/3)%1
+    ring(c,pt(0,1),150*t,.114,col[2],heat*(1-t)*.94,2.9)
+  }
+  haze(c,pt(0,89),31,29,col[1],heat*.95)
+  shine(c,pt(-5,83),12,col[2],heat,.26)
+  haze(c,pt(0,-3),192,68,col[0],heat*.68)
+  c.restore()
+}
+// A tapering filament follows the actual hand rather than a fixed frame.
+function thread(c,from,to,col,k,lift,salt=0){
+  if(k<=0)return
+  const mid=arc(from,to,.5,lift),pts=[from]
+  for(let j=1;j<15;j++){
+    const t=j/15,q=arc(from,to,t,lift)
+    pts.push(vec(q,9*sin(PI*t)*sin(PI*2*t+salt),0))
+  }
+  pts.push(to)
+  line(c,pts,col[0],13,k*.34)
+  line(c,pts,col[1],6,k*.8)
+  line(c,pts,col[2],2.3,k)
+  haze(c,mid,49,33,col[1],k*.31)
+}
+function refine(c,{beat:b,u,actor:a,palmAt,near}){
+  const col=b.separate?palette(b.separate):clearLight
+  const made=product(b),burst=b.family==='smoke'
+  const up=env(u,.311,.462,.595,.739)
+  const arcHeight=near?174:214
+  const charge=env(u,.214,.371,b.failed?.446:.672,b.failed?.506:.761)
+  const clear=vec(bath,-42*phase(u,.41,.695),-42-arcHeight*up)
+  // A complete order supplies the raw material IDs. A shortened one may
+  // not: in that case start at the pan, without inventing a specimen.
+  const raw=b.matter?.[0]
+  if(raw&&u<.35){
+    const t=unit((u-.216)/.119)
+    const palm=vec(t?palmAt(.216):a.hand,12,-45)
+    const q=arc(palm,bath,t,near?91:44)
+    c.save();c.beginPath();c.rect(-960,-1800,2400,1800+bath.y+10);c.clip()
+    drawObject(c,raw,q,132,-.17+.76*t,env(u,.061,.126,.293,.346))
+    c.restore()
+  }
+  if(charge){
+    thread(c,a.hand,clear,col,charge*.9,67,u*11)
+    if(!near)thread(c,a.other,vec(bath,0,-16),col,charge*.7,-52,-u*15)
+    haze(c,a.hand,92,66,col[1],.51*charge)
+    haze(c,clear,142,105,col[0],.81*charge)
+    if(b.separate)spell(c,b.separate,clear,206,.39-.61*phase(u,.388,.638),1,charge*.87)
+    for(let i=0;i<12;i++){
+      const t=(u*3.48+seed(36+i))%1
+      const angle=i*3.62+t*5.03,r=(44+seed(i)*68)*(1-t*.76)
+      const q=point(bath,clear,t)
+      const p=vec(q,r*cos(angle),r*.23*sin(angle))
+      dot(c,p,4.2,11.2,col[i%2+1],charge*sin(PI*t),-.6*cos(angle))
+    }
+    shine(c,clear,43,col[2],charge*.84,.39)
+  }
+  // Failed separation collapses here. No product or detached residue
+  // survives into a waiting/failed close-up.
+  if(burst)return
+  if(b.failed){smoke(c,bath,(u-.489)/.382,true);return}
+  if(!made)return
+  if(u>.481&&u<.80){
+    for(let i=0;i<8;i++){
+      const t=unit((u-.481-.071*seed(i))/.232)
+      const q=vec(bath,(seed(91+i)-.5)*184*t,-(arcHeight+15)*(1-t*t))
+      dot(c,q,6,3,i%2?'#63473e':'#d5aa84',sin(Math.PI*t),i+2*t)
+    }
+  }
+  const t=phase(u,.729,.861)
+  const k=env(u,.713,.765,.942,.992)
+  if(!k)return
+  const palm=vec(t<1?palmAt(.861):a.hand,11,-64)
+  const p=arc(vec(bath,-42,-46),palm,t,near?109:122)
+  haze(c,p,127,102,col[1],k*.67)
+  dot(c,vec(a.hand,6,5),51,9,'#2b1e28',k*t*.45)
+  drawObject(c,made,p,164,-.49+.52*t,k)
+  shine(c,vec(p,-48,-7),38,col[2],env(u,.82,.861,.879,.941),.28)
+}
 // The vessel sits on three feet. A clipped band hides the fixed flame in the
 // inventory illustration so heat, charge and smoke can move independently.
 function furnace(c,{u,beat:b}){
@@ -292,7 +382,7 @@ function stoke(c,{actor:a,beat:b,u,palmAt,near}){
 }
 function failure(c,{u,beat:b,actor:a}){
   const broken=b.mode==='broken'
-  const p=broken?pt(397,-157):hammer.has(b.craftMode)?mine:rim
+  const p=broken?pt(397,-157):b.craftMode==='refine'?bath:hammer.has(b.craftMode)?mine:rim
   const t=(u-.464)/.445
   if(broken){
     const k=env(u,.012,.176,.682,.913)
@@ -333,11 +423,19 @@ function garden(c,{beat:b,u,actor:a}){
   if(b.mode==='mine'){
     shadow(c,pt(479,2),653)
     drawArt(c,'props6',pt(459,-194),470,470)
-    const split=phase(u,.478,.524)
+    // The tiny glint identifies the mineral seam before the pick falls.
+    // Never fracture a depleted seam on an unsuccessful receipt.
+    const trace=b.occupation||b.failed?0:env(u,.074,.229,.347,.475)
+    if(trace){
+      const p=vec(mine,27*cos(PI*phase(u,.119,.386)),12*sin(PI*phase(u,.119,.386)))
+      haze(c,p,71,43,'#45cbff',trace*.49)
+      shine(c,p,27,'#c4faff',trace,.26)
+    }
+    const split=b.failed?0:phase(u,.478,.524)
     const seam=[[500,-390],[504,-363],[474,-346],[491,-325],[452,-283]]
     path(c,seam,'#143750',5,split)
     path(c,seam.slice(1),'#ccf4ff',2.5,split)
-    path(c,[[491,-325],[506,-292],[520,-271],[499,-233]],'#153b58',6,phase(u,.756,.792))
+    path(c,[[491,-325],[506,-292],[520,-271],[499,-233]],'#153b58',6,split*phase(u,.756,.792))
   }else if(b.mode==='vault'){
     shadow(c,pt(352,0),436)
     drawObject(c,'coffer',pt(355,-136),351,0)
@@ -382,14 +480,14 @@ function garden(c,{beat:b,u,actor:a}){
   c.restore()
 }
 function harvest(c,{beat:b,u,actor:a}){
-  const made=product(b)
   const ore=b.mode==='mine'
+  const made=product(b)||(ore&&b.minted&&finished(b)?'stones':null)
   if(ore){
-    impact(c,mine,u,true)
+    if(!b.failed)impact(c,mine,u,true)
     if(!made)return
-    const t=unit((u-.758)/.149)
+    const t=unit((u-.758)/.122)
     const p=arc(mine,pt(282,-56),t,131)
-    const bounce=unit((u-.907)/.066)
+    const bounce=unit((u-.88)/.066)
     p.y-=18*sin(PI*bounce);p.x-=bounce*18
     const opacity=env(u,.759,.793,.934,.996)
     shadow(c,pt(p.x,0),208,opacity*t*t)
@@ -461,19 +559,27 @@ function brushStroke(b,u){
 const brushPoint=(b,u)=>brushStroke(b,u).tip
 function bench(c,p,w){
   c.save();c.translate(p.x,p.y)
-  const leg=linear(c,0,0,w,0,['#522f26','#904b28','#613127','#482121'])
-  shadow(c,pt(0,-p.y),w*1.41)
+  const sheet=asset('atelier')
+  const k=w*.00217
+  shadow(c,pt(0,-p.y),w*1.48)
+  // The low carved table sits on two lacquered trestles with gilded feet.
+  // Preserve the deck height under the paper and the balance.
+  const start=172*k,span=-p.y-start,r=w*.543
   for(const dir of [-1,1]){
-    c.save();c.scale(dir,1);c.translate(w*.346,0)
-    shape(c,`M-18 0 H18 L28 ${-p.y-7} L8 ${-p.y-2} Z`,leg,'#341e1a')
-    path(c,[[4,22],[17,-p.y-22]],'#bf7b44',2)
-    plank(c,-5,-p.y-35,29,9,'#d2a35b')
+    c.save();c.translate(dir*r,start);c.scale(dir,1)
+    const leg=linear(c,-21,0,23,0,['#271416','#92614a','#652e24','#31191d','#5d3022','#25171b'])
+    shape(c,`M-22 -33 L21 -32 L24 ${span-13} L-26 ${span-12}Z`,leg,'#251314',2.2)
+    const foot=linear(c,-35,0,33,0,['#3c1e1a','#b56830','#ffca73','#a85730','#5d281c'])
+    for(const y of [-3,span-34,span-12]){
+      plank(c,-27,y,54,8,foot)
+      plank(c,-22,y+9,44,2,'#26151a')
+    }
+    shape(c,`M-26 ${span-19}h55l9 16h-69Z`,leg,'#2c1714',4)
+    plank(c,-33,span-5,70,5,foot)
+    path(c,[[10,9],[10,span-44]],'#ffce72',1.5,.71)
     c.restore()
   }
-  plank(c,-w*.421,8,w*.842,35,leg)
-  plank(c,-w*.399,19,w*.798,4,'#c79055')
-  shape(c,`M${-w*.494} 0 l20 -15 h${w-41} l20 15 Z`,'#b07847','#452521')
-  plank(c,-w*.5,0,w,17,linear(c,0,0,0,17,['#c6975d','#7b4228','#3d2123']))
+  if(sheet)plate(c,sheet,[630,808,623,294],940,857,k)
   c.restore()
 }
 function writing(c,{beat:b,u}){
@@ -676,43 +782,142 @@ function ledger(c,{actor:a,beat:b,u}){
 }
 // Read across a book that opens on its spine. The fore edge travels through
 // a high arc while a ribbon hangs from the lower cover, then both leaves close.
-function pageTurn(c,{actor:a,beat:b,u}){
+function pageTurn(c,{actor:a,beat:b,u,near}){
   const forget=b.mode==='forget'
   const k=env(u,.061,.189,forget?.605:.821,forget?.882:.989)
   if(!k)return
   const spread=env(u,.105,.299,forget?.531:.739,forget?.727:.945)
-  const p=vec(point(a.hand,a.other,.46),12,-28)
-  c.save();c.translate(p.x,p.y);c.rotate(-.109+.054*spread);c.globalAlpha*=k
-  const width=33+68*spread
-  path(c,[[0,12],[8,51],[5,83]],'#69252a',9)
-  path(c,[[0,12],[8,51],[5,83]],'#c4513b',5)
+  const p=vec(point(a.hand,a.other,.46),near?4:12,near?-87:-31)
+  const height=near?1.79:1.056
+  c.save();c.translate(p.x,p.y);c.rotate(-.109+.054*spread)
+  c.scale(near?-height:height,height);c.globalAlpha*=k
+  const width=79+10*spread,sheet=asset('atelier')
+  // The bookmark is attached to the hinge. Splitting its threads with
+  // the covers would make a second tassel as the pages part.
+  if(sheet){
+    c.save();c.translate(0,68)
+    c.rotate(.18*sin(u*19-.7)*env(u,.033,.23,.69,.982)+.077)
+    plate(c,sheet,[281,1087,74,151],316,1081,.378)
+    c.restore()
+  }
   for(const dir of [-1,1]){
-    c.save();c.scale(dir,1)
-    const cover=linear(c,0,-65,width,50,['#263339','#4a6363','#122532'])
-    const leaf=linear(c,0,0,width,0,['#95603e','#dbb982','#ffe3b3','#ffecc9','#c39c66'])
-    const w=width
-    const block=`M0 -47 Q${w*.37} -69 ${w} -62 L${w+4} 37 Q${w*.47} 29 0 53 Z`
-    shape(c,`M-1 -46 L${w+8} -70 L${w+13} 46 Q${w*.47} 41 1 61 Z`,cover,'#362826',3)
-    shape(c,`M1 13 L${w} 6 V40 Q${w*.57} 39 0 56 Z`,'#c2975b','#6b442d',3)
-    shape(c,block,leaf,'#66432d',2)
-    path(c,[[6,49],[w*.45,37],[w,34]],'#fff3c0',2.5,.68)
-    for(let j=1;j<=5;j++){
-      const x=w*(.084+.15*j)
-      const y=-42-8*sin(j*.54)
-      const end=y+46+16*seed(j+dir*6)
-      path(c,[[x,y],[x+1,y+12]],'#774527',3.1,.71*spread)
-      path(c,[[x+1,y+17],[x+1.9,end]],'#774527',2.9,.59*spread)
-      if(j===2||j===3)path(c,[[x+2,end+5],[x+2,end+17]],'#886438',2,.61*spread)
+    c.save()
+    c.translate(0,64);c.rotate(-dir*.173*(1-spread));c.translate(0,-64)
+    if(sheet){
+      const page=dir<0?[7,703,310,384]:[316,703,305,384]
+      plate(c,sheet,page,316,899,.378)
     }
-    if(dir>0)plank(c,w*.81,14,7,8,'#aa4531')
+    c.scale(dir,1)
+    for(let j=1;j<=4;j++){
+      const x=8+j*9
+      const y=-42-9*sin(j*.59)
+      const end=y+44+29*seed(j+dir*6)
+      path(c,[[x,y],[x+.4,y+13]],'#81572b',2.5,.69*spread)
+      path(c,[[x+1,y+18],[x+1.9,end]],'#573624',2.1,.64*spread)
+      if(j===2||j===3)path(c,[[x+2,end+5],[x+2,end+16]],'#886438',2,.6*spread)
+    }
+    if(dir>0)plank(c,57,26,8,10,'#bd4229')
     c.restore()
   }
   const turn=u<.519?phase(u,.299,.496):phase(u,.541,.723)
   if(turn>0&&turn<1&&!forget){
     const x=width*cos(PI*turn),lift=sin(PI*turn)
     const y=-63-55*lift
-    shape(c,`M0 -46 Q${x*.53+20*lift} ${y-18} ${x} ${y} L${x} ${y+102} Q${x*.53+32*lift} 14 0 53 Z`,
-      linear(c,0,-45,x,y,['#ac835b','#fff4d7','#f8dfae']),'#9d7049',1.7)
+    const shadow=10+lift*18
+    path(c,[[3,-47],[5,49]],'#5f391e',shadow,.23*lift)
+    shape(c,`M0 -49 Q${x*.53+20*lift} ${y-16} ${x} ${y} L${x} ${y+110} Q${x*.53+32*lift} 14 0 52 Z`,
+      linear(c,0,-45,x,y,['#ab7849','#fff4d7','#f8dfae']),'#9d7049',1.4)
+    for(let j=1;j<5;j++){
+      const m=j/5,tx=x*m+34*m*(1-m)*lift,ty=m*(y+55)-45
+      path(c,[[tx,ty],[tx+2,ty+67],[tx,ty+77]],'#85552c',1.42,.62*Math.abs(x)/width)
+    }
+  }
+  c.restore()
+}
+// Trace a dipper in the air, lifting the gaze first. The seven points
+// remain fixed while the pointing hand moves and finally lowers.
+const heavens=[[0,0],[61,-41],[119,-95],[206,-116],[265,-189],[374,-153],[328,-64],[206,-116]]
+function skyReading(c,{actor:a,u,beat:b,near,palmAt}){
+  const k=env(u,.103,.252,b.failed?.412:.67,b.failed?.55:.871)
+  if(!k)return
+  const col=['#5e9cfd','#97eaff','#fff4c9']
+  const o=near?vec(palmAt(.438),71,-148):vec(a.face,214,2)
+  const map=heavens.map(([x,y])=>vec(o,x,y))
+  const turn=phase(u,.172,.554)*7
+  const first=Math.min(6,Math.floor(turn))
+  const lead=point(map[first],map[first+1],turn-first)
+  const follow=env(u,.156,.261,.549,.642)
+  c.save();c.globalAlpha*=k
+  haze(c,vec(o,195,-85),285,169,'#192f63',.87,-.39,'source-over')
+  for(let i=0;i<25;i++){
+    const p=vec(o,15+seed(i)*360,-204*seed(90+i))
+    dot(c,p,2,2,col[1],.51+.4*sin(13*u+i))
+  }
+  for(let i=0;i<=first;i++){
+    const q=map[i],end=i===first?lead:map[i+1]
+    line(c,[q,end],col[0],9,.43)
+    line(c,[q,end],col[1],3.1,.95)
+    haze(c,q,32,32,col[1],.64)
+    dot(c,q,5,5,col[2]);shine(c,q,17+5*sin(i*2+u*19),col[2],.86,.29)
+  }
+  thread(c,a.hand,lead,col,.64*follow,27)
+  shine(c,lead,42,col[2],follow,.21)
+  if(!b.failed){
+    const t=phase(u,.549,.797)
+    const p=arc(map[3],a.hand,t,54)
+    sweep(c,map[3],a.hand,t,54,col[1],9,.267,1)
+    haze(c,p,74,51,col[1],.81*t)
+    shine(c,p,39,col[2],t,.28)
+  }
+  c.restore()
+}
+function specimen(c,{actor:a,beat:b,u}){
+  const k=env(u,.071,.206,.801,.957)
+  if(!k)return
+  const p=vec(a.hand,16,-68)
+  const turn=phase(u,.295,.571)-.57*phase(u,.599,.733)
+  const look=env(u,.292,.387,.641,.76)
+  dot(c,atPalm(a,-1),54,11,'rgb(49,35,34)',k*.36)
+  haze(c,p,112,101,'#ffe4a0',look*.56)
+  drawObject(c,b.matter[0],p,168,-.34+turn*.85,k)
+  const edge=vec(p,-59+turn*107,-44+21*turn)
+  shine(c,edge,24,'#fff9cb',look,.23)
+}
+// The hands first separate, then meet at the chest. A directed thread
+// travels back up both forearms and joins at the lower energy centre.
+function circulate(c,{actor:a,beat:b,u,light:l,near}){
+  const k=env(u,.092,.271,b.failed?.402:.719,b.failed?.55:.924)
+  if(!k)return
+  const open=env(u,.118,.296,.383,.664)
+  const pull=phase(u,.327,.724)
+  const seal=near?vec(a.hand,109+open*144,-105-61*open):point(a.hand,a.other,.39)
+  const chest=near?vec(a.hand,-89,99):vec(a.chest,17,105)
+  const root=near?a.hand:vec(a.chest,41,222)
+  c.save();c.globalAlpha*=k
+  const light=near?.76:.53
+  haze(c,a.hand,76,68,l[1],light)
+  if(!near)haze(c,a.other,68,62,l[1],.44)
+  if(!near)thread(c,a.other,seal,l,.77,51*open,u*13)
+  thread(c,a.hand,seal,l,.84,near?83:35*open,-u*17)
+  const q=arc(seal,root,pull,79)
+  const radius=near?168+91*open:99+88*open
+  haze(c,q,radius,.91*radius,l[0],.71)
+  if(b.element&&b.element!=='none')spell(c,b.element,q,radius*1.27,-.21+pull*.85,1,.87)
+  else drawArt(c,'daoSeal',q,radius*1.17,radius*1.17,.5-1.04*pull,.81,'screen')
+  for(let j=0;j<3;j++){
+    const origin=j===0?a.hand:j===1&& !near?a.other:seal
+    const t=unit((u-.259-.069*j)/.364)
+    const end=near?a.hand:j===2?root:chest
+    const height=j===1?-96:94+46*j
+    sweep(c,origin,end,t,height,l[1],8,.39,.86)
+    const p=arc(origin,end,t,height)
+    shine(c,p,24,l[2],sin(PI*t),.36)
+  }
+  if(!b.failed&&!b.pending){
+    const wave=phase(u,.631,.852)
+    haze(c,root,151,88,l[1],sin(PI*wave)*.61)
+    shine(c,root,51,l[2],sin(PI*wave),-.21)
+    sweep(c,root,chest,wave,49,l[1],11,.41,.73)
   }
   c.restore()
 }
@@ -998,7 +1203,8 @@ function behind(c,f){
   else if(!a.viewer&&b.family==='train'&&['meditate','stop'].includes(b.mode))mat(c,f)
   else if(b.family==='harvest'||b.mode==='breed')garden(c,f)
   else if(b.family==='forge'||b.family==='smoke'&&b.mode!=='broken'){
-    if(hammer.has(b.mode)||hammer.has(b.craftMode))anvil(c,f)
+    if(b.mode==='refine'||b.craftMode==='refine')clarifier(c,f)
+    else if(hammer.has(b.mode)||hammer.has(b.craftMode))anvil(c,f)
     else furnace(c,f)
   }
   else if(build(b))structure(c,f)
@@ -1013,14 +1219,18 @@ function inFront(c,f){
   else if(b.family==='break'||b.family==='soul')ascension(c,f)
   else if(b.family==='sight')sight(c,f)
   else if(b.family==='train'){
-    if(['study','equip','forget'].includes(b.mode))pageTurn(c,f)
+    if(b.mode==='equip')circulate(c,f)
+    else if(b.studyForm==='sky')skyReading(c,f)
+    else if(b.studyForm==='material')specimen(c,f)
+    else if(b.studyForm==='book'||b.mode==='forget')pageTurn(c,f)
     else if(b.mode==='test_root')roots(c,f)
     else if(b.mode==='temper')bodywork(c,f)
     else breath(c,f)
   }else if(b.family==='harvest'||b.mode==='breed')harvest(c,f)
   else if(b.family==='forge'||b.family==='smoke'){
     if(b.mode!=='broken'){
-      if(hammer.has(b.mode))impact(c,pt(mine.x,-surface-ironThickness(u)),u,false,b.tool&&itemInfo(b.tool).key==='silver_table')
+      if(b.mode==='refine'||b.craftMode==='refine')refine(c,f)
+      else if(hammer.has(b.mode))impact(c,pt(mine.x,-surface-ironThickness(u)),u,false,b.tool&&itemInfo(b.tool).key==='silver_table')
       else if(!hammer.has(b.craftMode))stoke(c,f)
     }
     if(b.family==='smoke')failure(c,f)

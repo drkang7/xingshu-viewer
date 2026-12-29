@@ -19,6 +19,15 @@ const names=new Map(Object.entries({hunt:'猎妖',defend:'守御',guard:'援护'
 export const moveName=a=>a?.timeout?'未及出招':names.get(a?.mode)||'交招'
 export const pct=n=>Number.isFinite(n)?Math.round(n*1000)/10+'%':''
 export const isMonster=a=>a?.beast===true||a?.mode==='pounce'
+// A single beast_name is not a name for the whole pack. A member list
+// can identify a second beast even before it takes a turn.
+export function reportedBeast(d,r,fallback=''){
+  const explicit=id(d.beast_id)||id(d.beast?.id)||id(d.pool_id)
+  if(explicit)return explicit
+  const seen=new Set([...list(r?.actions),...list(r?.members),...list(d.members)]
+    .filter(a=>isMonster(a)||a.type==='beast'||a.kind==='beast').map(keyOf).filter(Boolean))
+  return seen.size>1?'':seen.values().next().value||id(fallback)
+}
 export const clock=n=>n?new Date(n+28800000).toISOString().slice(5,19).replace('T',' '):'时间未录'
 
 // A counterattack or another turn in the same report can carry the final
@@ -58,9 +67,10 @@ export function judgeRound(report,self,details={}){
   const own=participant(actions,self)
   const mode=own?.mode||details.mode
   const rival=actions.find(a=>keyOf(a)!==self&&keyOf(a))
-  const party=!!details.manyParticipants||manyParticipants(report,actions)
-  const duel=!!own&&!!rival&&!party
   const winner=keyOf(details.winner)||id(details.winner),loser=keyOf(details.loser)||id(details.loser)
+  const party=!!details.manyParticipants||manyParticipants(report,actions)||
+    !!own&&new Set([self,keyOf(rival),winner,loser].filter(Boolean)).size>2
+  const duel=!!own&&!!rival&&!party
   const stated=self&&winner===self?true:self&&loser===self?false:flag(details.won)
   const end=!!(report?.finished===true||details.finished===true||stated!=null||own?.body_dead===true||own?.escape===true)
   const defeated=id(own?.defeated_by)
@@ -74,7 +84,7 @@ export function judgeRound(report,self,details={}){
   else{
     if(won==null&&end&&own&&defeated)won=false
     // Only a final one-on-one with explicit personal defeat credit is decisive.
-    if(won==null&&end&&duel&&down.some(a=>keyOf(a)===keyOf(rival))&&
+    if(won==null&&end&&duel&&!winner&&!loser&&down.some(a=>keyOf(a)===keyOf(rival))&&
        own.out!==true&&own.escape!==false&&mode!=='tame'&&mode!=='seize')won=true
     if(won!=null){
       const titles={hunt:['猎妖获胜','猎妖失利'],spar:['切磋获胜','切磋落败'],tame:['驯妖成功','驯妖未成'],seize:['夺舍成功','夺舍未成']}
@@ -86,6 +96,23 @@ export function judgeRound(report,self,details={}){
     else title=own?.timeout?'未及出招':(report?.round?'第 '+report.round+' 回合':'交锋中')
   }
   return {won,title,tone,end,own,down,party,inferred:won===true&&stated==null}
+}
+
+// A named result for two other participants does not decide our own fate.
+// Do not turn an unresolved ID or a generic fallback such as “对手” into a name.
+export function outcomeTitle(result,facts,self,lookup){
+  if(result.title!=='交锋结束'||result.won!=null)return result.title
+  const who=value=>{
+    const k=keyOf(value)||id(value)
+    if(!k||k===self)return ''
+    const label=text(value?.name)||text(lookup(k))
+    if(!label||label===k||/^(p|beast|pool|npc|actor)_[-\w]+$/i.test(label))return ''
+    const letters=Array.from(label)
+    return letters.length>4?letters.slice(0,3).join('')+'…':label
+  }
+  const winner=who(facts?.winner),loser=who(facts?.loser)
+  if(winner===loser)return result.title
+  return [winner&&winner+'胜',loser&&loser+'败'].filter(Boolean).join('，')
 }
 
 // As in the official field receipt, a beast killed at a place leaves
@@ -137,6 +164,15 @@ export function missedHit(h,a={}){
   if(h.hit===false||h.missed===true||a.missed===true&&h.hit!==true)return '未中'
   return ''
 }
+// Above a defender's head “闪避” is clear. In an attacker's log, say who dodged.
+export function attackMiss(h={},a={},who=()=>''){
+  if(a.timeout)return ''
+  const miss=missedHit(h,a)
+  if(miss!=='闪避')return miss
+  const target=h.target||h.target_id||(a.targets?.length===1&&a.targets[0])
+  const label=target&&who(target,'参战者')
+  return label&&label!=='参战者'?label+'闪避':'被闪避'
+}
 
 // Compact allowlist. Neither arbitrary server messages nor the rest of a
 // player's snapshot, chat, inventory or account data enter local storage.
@@ -153,7 +189,8 @@ function strike(a){
   if(Array.isArray(a.dice))o.dice=a.dice.filter(x=>flag(x)!=null||x===0||x===1).slice(0,24).map(Boolean)
   for(const k of ['targets','manuals'])if(a[k])o[k]=(Array.isArray(a[k])?a[k]:[a[k]]).map(x=>keyOf(x)||id(x)).filter(Boolean).slice(0,32)
   if(a.hits&&!a.timeout)o.hits=list(a.hits).slice(0,48).map(h=>({
-    target:id(h.target||h.target_id),blocked:flag(h.blocked),pursuit:flag(h.pursuit),impact:num(h.impact),
+    target:id(h.target||h.target_id||(o.targets?.length===1&&o.targets[0])),
+    blocked:flag(h.blocked),pursuit:flag(h.pursuit),impact:num(h.impact),
     missed:flag(h.missed),evaded:flag(h.evaded),dodged:flag(h.dodged),hit:flag(h.hit),intercepted:amounts(h.intercepted)
   }))
   if(a.manual_gains)o.manual_gains=amounts(a.manual_gains)
@@ -230,15 +267,18 @@ export function readCombat(e,self,name=()=>'',place=()=>''){
   const origin=!!(r?.zone_id||e.ref?.round_report&&e.zone_id)
   const actions=raw.slice(0,64).map(strike),names=new Map()
   const learn=(k,s)=>{if(id(k)&&text(s)&&text(s)!==id(k))names.set(id(k),text(s))}
-  for(const m of [...list(r?.members),...list(d.combat?.members),...raw]){
-    learn(keyOf(m),m.name||m.beast_name||m.actor_name||name(keyOf(m)))
+  for(const m of [...list(r?.members),...list(d.members),...raw]){
+    learn(keyOf(m),m.name||m.beast_name||m.actor_name||!names.has(keyOf(m))&&name(keyOf(m)))
     for(const h of list(m.hits))learn(h.target||h.target_id,h.target_name)
   }
-  const beast=raw.find(isMonster)
-  learn(keyOf(beast)||d.beast_id||e.target_id,d.beast_name||d.beast?.name||text(d.beast))
+  const beast=reportedBeast(d,r,['hunt','tame'].includes(mode)?e.target_id:'')
+  if(!names.has(beast))learn(beast,d.beast_name||d.beast?.name||text(d.beast))
   learn(e.actor_id,e.actor_name);learn(e.target_id,e.target_name)
+  for(const k of ['winner','loser'])if(facts[k]&&!names.has(facts[k]))learn(facts[k],detail[k]?.name||name(facts[k]))
   for(const a of actions){
-    for(const k of [a.weapon_id,a.item_id,...(a.manuals||[]),...(a.targets||[]),a.defeated_by,...(a.hits||[]).map(h=>h.target)])if(k)learn(k,name(k))
+    const participants=(a.hits||[]).flatMap(h=>[h.target,...Object.keys(h.intercepted||{})])
+    for(const k of [a.weapon_id,a.item_id,...(a.manuals||[]),...(a.targets||[]),a.defeated_by,...participants])
+      if(k&&!names.has(k))learn(k,name(k))
     if(a.zone_id)learn(a.zone_id,place(a.zone_id))
     if(a.routed)learn(a.routed,place(a.routed))
   }
@@ -251,7 +291,9 @@ export function readCombat(e,self,name=()=>'',place=()=>''){
 }
 
 export function verdict(row,self){
-  return judgeRound(row,self,row.facts)
+  const outcome=judgeRound(row,self,row.facts)
+  outcome.title=outcomeTitle(outcome,row.facts,self,k=>row.names?.find(([key])=>key===k)?.[1])
+  return outcome
 }
 export function shortReport(row,self){
   const {title,own,end,down}=verdict(row,self)
@@ -272,16 +314,20 @@ export function nameFor(row,target,self,lookup=()=>'',fallback=''){
 export function hits(a,who){
   if(a.timeout)return []
   if(a.missed&&!a.hits?.length)return ['未中']
-  return list(a.hits).flatMap(h=>missedHit(h,a)?[
-    [missedHit(h,a),h.target?'→ '+who(h.target):''].filter(Boolean).join(' ')
-  ]:[
-    [(h.pursuit?'追击':'')+(h.blocked===true?'被格挡':h.blocked===false?'破防':'交击'),h.target?'→ '+who(h.target):'',
-      h.impact!=null?'冲击 '+pct(h.impact):''].filter(Boolean).join(' '),
-    ...Object.entries(h.intercepted||{}).map(([k,v])=>who(k)+' 代挡 '+pct(v))
-  ])
+  return list(a.hits).flatMap(h=>{
+    const miss=attackMiss(h,a,who)
+    if(miss)return [miss,h.target&&miss==='未中'?'→ '+who(h.target):''].filter(Boolean).join(' ')
+    return [
+      [(h.pursuit?'追击':'')+(h.blocked===true?'被格挡':h.blocked===false?'破防':'交击'),h.target?'→ '+who(h.target):'',
+        h.impact!=null?'冲击 '+pct(h.impact):''].filter(Boolean).join(' '),
+      ...Object.entries(h.intercepted||{}).filter(([,v])=>v>0).map(([k,v])=>who(k)+' 代挡 '+pct(v))
+    ]
+  })
 }
 export function strikeLines(a,who){
   const notes=[...hits(a,who)]
+  if(a.mode==='guard'&&!a.timeout&&a.targets?.length)
+    notes.push('援护 '+a.targets.map(k=>who(k,'同伴')).filter(Boolean).join('、'))
   if(a.escape!=null)notes.push([a.escape?'脱身':'突围受阻',a.escape&&a.zone_id?'→ '+who(a.zone_id,'新地域'):'',
     a.chance!=null?'本次成功率 '+pct(a.chance):''].filter(Boolean).join(' '))
   if(a.body_dead)notes.push('肉身陨落')

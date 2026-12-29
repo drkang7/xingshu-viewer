@@ -332,3 +332,19 @@ test('escape resolves once and can be rewound before the roll',()=>{
     }
   }
 })
+
+test('stopping at an action marker also reveals its late outcome',()=>{
+  const shot={known:new Map()}
+  const cases=[
+    {family:'battle',mode:'array',key:'combat_array',charges:0,killed:true,broken:true,details:['地上遗落 9 灵石']},
+    {family:'harvest',mode:'harvest',confirmed:true,prizes:[{name:'草叶',gained_qty:4}]},
+    {family:'battle',mode:'spar',actor:self,won:true,ward:.16}
+  ]
+  for(const beat of cases){
+    const c=chapterFor({shot,beat,start:1171.25,end:3215.75,duration:2044.5},self,()=>'')
+    assert.ok(c.copy.field.word)
+    assert.ok(c.at<c.end)
+    assert.deepEqual(chapterAt([c],c.at).field,c.copy.field)
+    assert.equal(chapterAt([c],c.resultAt-1).field,null)
+  }
+})

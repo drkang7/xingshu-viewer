@@ -127,6 +127,7 @@ export function warmBrushes(beat,wait=null){
     if(wait)wait.push(ready)
   }
   const art=['daoSeal','waveFx2','things0']
+  if(['sect','train','trade','forge','smoke','market','gift','build','use'].includes(beat.family))art.push('atelier')
   if(beat.family==='smoke'||beat.family==='forge')art.push('embersFx0','embersFx1','embersFx2','embersFx3')
   for(const name of art)if(wait)wait.push(artReady(name));else asset(name)
 }

@@ -60,6 +60,28 @@ const forms={
     [.59,72,-105,-.81,37,73,-.09,22,99,-87],[.72,96,-31,-.48,148,115,.08,24,102,-89],[1,...idle]],
   pages:[[0,...idle],[.22,117,93,-.35,109,121,.06,24,116,-102],[.35,215,57,-.1,214,93,.144,38,128,-115],
     [.49,162,18,-.13,230,63,.112,33,123,-113],[.66,247,25,-.03,209,75,.098,29,130,-104],[.84,154,72,-.46,162,92,.091,33,127,-115],[1,...idle]],
+  // Trace the sky with one hand. The other stays low to catch the light.
+  sky:[[0,...idle],[.148,166,61,-.54,164,147,.048,39,99,-105],
+    [.303,223,-85,-.79,123,169,-.09,25,113,-106],[.431,141,-178,-1.33,164,155,-.13,15,116,-105],
+    [.546,237,-133,-.81,124,132,-.084,11,111,-115],[.707,218,-22,-.42,102,114,.037,27,109,-107],
+    [.795,161,54,-.33,137,124,.065,45,101,-117],[.883,99,98,-.41,92,109,.066,34,97,-119],[1,...idle]],
+  // Hold a specimen to eye level, rotate it and examine the reverse.
+  inspect:[[0,...idle],[.142,119,145,-.2,171,168,.133,51,102,-114],
+    [.312,232,38,-.18,149,112,.116,35,117,-111],[.474,209,-11,-.41,198,61,.058,26,115,-107],
+    [.581,250,11,.02,109,53,.131,37,119,-108],[.711,205,23,-.31,155,72,.097,25,110,-102],
+    [.843,173,93,-.46,128,156,.119,32,99,-97],[1,...idle]],
+  // Push a seal out, turn both wrists, then draw it back to the sternum.
+  circulate:[[0,...idle],[.151,136,96,-.52,71,91,.044,55,97,-108],
+    [.311,288,-12,-.06,109,53,.172,77,153,-131],[.418,247,-78,-.74,169,115,.09,39,143,-139],
+    [.528,164,-49,-1.03,203,134,-.054,21,116,-131],[.678,116,64,-.89,62,134,-.076,34,107,-119],
+    [.761,126,96,-.4,66,121,.043,63,107,-112],[.854,169,139,-.49,121,132,.083,47,111,-105],[1,...idle]],
+  // Separate the suspended material with opposed hands. Pull the clear
+  // fraction upward as sediment drops. A finished piece lands at .86.
+  separate:[[0,...idle],[.105,119,124,-.36,136,87,.116,44,113,-109],
+    [.212,255,146,.23,173,46,.252,96,154,-130],[.303,214,81,.14,222,150,.15,69,141,-126],
+    [.437,265,-87,-.56,201,171,.041,32,131,-115],[.534,209,-107,-.66,249,72,-.047,15,132,-118],
+    [.678,171,24,-.26,144,111,.021,31,122,-130],[.752,257,122,.08,165,26,.203,69,125,-137],
+    [.862,243,99,-.17,136,144,.081,32,119,-110],[.932,203,80,-.13,124,101,.044,23,107,-103],[1,...idle]],
   engrave:[[0,...idle],[.18,92,-36,-.95,196,86,.15,39,126,-119],[.36,205,117,-1.31,188,99,.31,72,154,-123],
     [.51,148,160,-1.23,168,118,.3,93,155,-124],[.68,238,110,-1.43,174,123,.16,87,153,-121],[.84,154,72,-.46,162,92,.091,33,127,-115],[1,...idle]],
   rise:[[0,...idle],[.24,96,96,-1.71,143,35,.07,58,92,-99],[.39,137,19,-1.3,123,-63,.02,93,98,-100],
@@ -251,7 +273,7 @@ function bodyMotion(b,role){
   if(b.family==='harvest')return b.mode==='mine'?'hammer':'gather'
   if(b.family==='smoke')return b.mode==='burst'?'recoil':'arrest'
   if(b.family==='build')return ['plot','access','manage','stele'].includes(b.mode)?'engrave':'hammer'
-  if(b.family==='forge')return ['forge','refine'].includes(b.mode)?'hammer':['copy','talisman'].includes(b.mode)?'engrave':b.mode==='brew'?'brew':'gather'
+  if(b.family==='forge')return b.mode==='forge'?'hammer':b.mode==='refine'?'separate':['copy','talisman'].includes(b.mode)?'engrave':b.mode==='brew'?'brew':'gather'
   if(b.family==='gift')return b.mode==='heal'?'cast':'reach'
   if(b.family==='trade')return 'reach'
   if(b.family==='market'||b.family==='sect')return ['offer','bid','accept','approve','grant','transfer'].includes(b.mode)?'engrave':'bow'
@@ -262,7 +284,9 @@ function bodyMotion(b,role){
   if(b.family==='train'){
     if(b.mode==='temper')return 'temper'
     if(b.mode==='meditate'||b.mode==='stop')return 'lotus'
-    if(b.mode==='study'||b.mode==='forget'||b.mode==='equip')return 'pages'
+    if(b.mode==='study')return b.studyForm==='sky'?'sky':b.studyForm==='material'?'inspect':b.studyForm==='book'?'pages':'open'
+    if(b.mode==='equip')return 'circulate'
+    if(b.mode==='forget')return 'pages'
     if(b.mode==='create_manual')return 'engrave'
     if(b.mode==='impart')return 'cast'
     return 'open'
@@ -399,7 +423,11 @@ export function pose(beat,u,role='actor',clock=0,travel=0){
     !combat?0:role==='recipient'?-.24*pain:
     Math.max(-.48,Math.min(.48,travel*1.4))*env(u,.148,.377,.506,.784)
   const wind=(walking?.8*stance:0)+(dash?env(u,.303,.468,.56,.87):trail)-.17*load-.32*pain+.27*lean+.067*sin(clock*3.14)
-  const head=-.64*lean+.143*load-.18*pain+(action==='drink'?-.23*stance:action==='gather'||action==='pages'?+.1*stance:action==='rise'?-.17*stance:action==='brew'?.17*stance+.109*env(u,.804,.891,.936,1):0)
+  const gaze=action==='sky'?-.36*env(u,.145,.355,.535,.781)+.126*env(u,.701,.804,.897,1):
+    action==='inspect'?.145*stance-.151*env(u,.305,.475,.569,.722):
+    action==='circulate'?.18*env(u,.504,.666,.796,.932):
+    action==='separate'?.198*stance-.257*env(u,.226,.438,.544,.719):0
+  const head=-.64*lean+.143*load-.18*pain+gaze+(action==='drink'?-.23*stance:action==='gather'||action==='pages'?+.1*stance:action==='rise'?-.17*stance:action==='brew'?.17*stance+.109*env(u,.804,.891,.936,1):0)
   const pour=action==='brew'?env(u,.102,.23,.95,1):0
   return {action,lean,angle,hip,shoulders,neck,near,far,lf,tr,fLift,rLift,cross,wind,head,sway,clock,stance,step,combat,load,pain,pour}
 }

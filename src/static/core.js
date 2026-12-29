@@ -94,7 +94,7 @@ export function head(peer=false){
 }
 const images=new Map(), panoramas=[]
 export const nights=['spirit_market','central_plaza','cave','tea_house','herb_garden','qingyun_gate','azure_sword_peak','craft_valley','sunken_port','ancient_sword_tomb','lingxi_town','west_courier_town','beiguan_post']
-const known=new Set([...interiors,...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','maple','pine','veil','fox','palm','handblade','daoSeal','museSea',
+const known=new Set([...interiors,...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','atelier','maple','pine','veil','fox','palm','handblade','daoSeal','museSea',
   ...['people','npc','crowd','adepts','guests','visitors','waveFx','embersFx'].flatMap(prefix=>[0,1,2,3].map(i=>prefix+i)),
   ...['things','tools','props','beasts','town','mount','jewelry'].flatMap(prefix=>Array.from({length:9},(_,i)=>prefix+i))])
 export const src=k=>interiors.includes(k)?'/static/art/rooms/'+k.slice(5)+'.webp':known.has(k)?'/static/art/'+k+(['maple','pine'].includes(k)?'.png':'.webp'):''

@@ -59,6 +59,10 @@ class Library {
       return Promise.resolve(value)
     }
     if(this.pending.has(key))return this.pending.get(key)
+    // An open review borrows already decoded live samples without changing
+    // live eviction order, scene placement or gain.
+    if(this.neighbor?.ready.has(key))return Promise.resolve(this.neighbor.ready.get(key))
+    if(this.neighbor?.pending.has(key))return this.neighbor.pending.get(key)
     if(this.retry.get(key)>performance.now())return Promise.resolve(null)
     const job=fetch('/static/audio/'+key+'.mp3',{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer'})
       .then(r=>{if(!r.ok)throw Error('音景资源未载入');return r.arrayBuffer()})
@@ -66,7 +70,7 @@ class Library {
       .then(buffer=>{
         this.ready.set(key,buffer)
         const scenes=[...this.ready.keys()].filter(x=>beds.includes(x))
-        if(scenes.length>3)this.ready.delete(scenes[0])
+        if(scenes.length>(this.neighbor?4:3))this.ready.delete(scenes[0])
         this.retry.delete(key)
         return buffer
       })

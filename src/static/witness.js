@@ -35,6 +35,22 @@ function harvestNews(d){
   if(!d.empty&&Number.isFinite(d.stones_minted)&&d.stones_minted>0)got.push('灵石+'+d.stones_minted)
   return {kind,title,summary:[title,...got].join(' · ')}
 }
+function roomName(id,state=S.d){
+  return id?safeTitle(rows(state?.here?.places).find(p=>p.id===id)||rows(S.world.places).find(p=>p.id===id)):''
+}
+function gatheringPlace(job,previous){
+  // A completion may outlive the pool. Carry over its identity only on
+  // the same job, never just because one job ended and another appeared.
+  const was=previous?.gathering
+  const same=job.job_id!=null&&was?.job_id===job.job_id
+  const id=job.pool_id||job.target_id||(same&&(was.pool_id||was.target_id))
+  if(!id)return job
+  const pool=rows(S.d.here?.pools).find(p=>p.id===id)||rows(previous?.here?.pools).find(p=>p.id===id)
+  const old=same&&(was.pool_id||was.target_id)===id?was:null
+  const name=job.pool_name||safeTitle(pool)||old?.pool_name
+  const resource=job.resource||pool?.resource||old?.resource
+  return {...job,pool_id:id,...name&&{pool_name:name},...resource&&{resource}}
+}
 function describe(path,body,data,failed){
   if(path==='take'&&!inProgress(data)&&!data.picked&&!data.vault_id&&
     (data.stock_left!=null||data.stones_minted!=null||data.plain_item||data.interrupted||data.busted||data.empty||
@@ -42,12 +58,16 @@ function describe(path,body,data,failed){
     const {title,summary}=harvestNews(failed?{...data,failed:true}:data)
     return {title,summary}
   }
-  const mode=method(body,path),name=title(mode)||title(path)||'行令'
   const dest=body.dest
+  const exit=path==='move'&&dest==='out',enter=path==='move'&&!exit&&(String(dest||'').startsWith('pl_')||!!data.inside&&!data.via_portal)
+  const mode=method(body,path)
+  const study=path==='train'&&body.action==='study'&&!body.manual_id&&!data.manual_id&&!data.manual_name&&!data.manual
+  const name=exit?'离开':enter?'入室':study?(Object.values(body.mats||{}).some(n=>n>0)?'观物参悟':'观天地'):title(mode)||title(path)||'行令'
   const item=rows(S.d.bag).find(x=>x.id===body.item_id)
   const target=body.target_id||body.to||body.pool_id
-  const noun=path==='move'?(dest==='out'?'离开场所':S.world.zones?.[dest]?.name||rows(S.d.here?.places).find(p=>p.id===dest)?.name||data.zone_name):
-    path==='say'?'':safeTitle(data.item)||safeTitle(item)||safeTitle(rows(S.d.here?.pools).find(p=>p.id===target))||S.names.get(target)
+  const noun=path==='move'?(exit?data.room_name||'场所':data.room_name||S.world.zones?.[dest]?.name||roomName(dest)||data.zone_name):
+    path==='say'?'':path==='train'&&data.manual_name?data.manual_name:
+    safeTitle(data.item)||safeTitle(item)||safeTitle(rows(S.d.here?.pools).find(p=>p.id===target))||S.names.get(target)
   const note=path==='say'?'':data.note||data.summary||data.reason||data.message
   const extra=workFacts(path,data).map(([k,v])=>k+' '+v)
   const facts=[name,noun&&limit(noun,25),failed?'未成':inProgress(data)?'已受理，待结算':data.won===true?'胜出':data.succeeded===true?'成功':'',
@@ -60,14 +80,18 @@ function setting(data={},path='',body={},failed=false){
   const arrival=!failed&&path==='move'&&!inProgress(data)
   const dest=arrival?body.dest:''
   const id=value=>typeof value==='string'?value:typeof value?.id==='string'?value.id:''
-  const room=dest&&rows(S.world.places).find(x=>x.id===dest)
+  // An empty destination is not an empty room. Most observations have
+  // no movement request at all, so preserve their actual indoor setting.
+  const room=dest?(rows(S.world.places).find(x=>x.id===dest)||rows(S.d.here?.places).find(x=>x.id===dest)||
+    (String(dest).startsWith('pl_')?dest:undefined)):undefined
   const zone_id=id(data.round_report?.zone_id)||id(zone)||id(data.zone_id)||
     room?.zone_id||(dest&&Object.hasOwn(S.world.zones||{},dest)?dest:S.zone)
   const moved=zone_id!==S.zone||dest==='out'||!!(arrival&&dest&&Object.hasOwn(S.world.zones||{},dest))
   const where=zone?.inside??data.inside??room??(moved?'':S.d.zone?.inside)
   const inside=id(where)
   return {zone_id,inside,inside_kind:where?.kind||zone?.inside_kind||
-    rows(S.world.places).find(p=>p.id===inside)?.kind||'',sky_phase:S.phase}
+    (inside&&S.d.zone?.inside===inside&&S.d.zone.inside_kind)||
+    rows(S.world.places).find(p=>p.id===inside)?.kind||rows(S.d.here?.places).find(p=>p.id===inside)?.kind||'',sky_phase:S.phase}
 }
 on('receipt',({id,path,body={},data={},failed,demo})=>{
   if(id!==S.me.id||!S.playing||body.preview||!path||path.startsWith('account/')||path==='messages/read')return
@@ -76,6 +100,19 @@ on('receipt',({id,path,body={},data={},failed,demo})=>{
   failed=rejected||isFailure(data)||path==='take'&&!!data.empty
   // Never copy message content, recipient lists or private notes into a public event view.
   const talk=path==='say'
+  // Keep the old doorway on exit. The detail snapshot afterwards only
+  // describes the street, and a replay may be viewed in another district.
+  if(path==='move'&&body.dest&&!data.room_name){
+    const room=body.dest==='out'?S.d.zone?.inside:body.dest
+    const name=room&&roomName(room)
+    if(name)data={...data,room_name:name}
+  }
+  if(path==='train'&&!data.manual_name&&(body.manual_id||data.manual_id)){
+    const key=body.manual_id||data.manual_id
+    const book=rows(S.d.me_detail?.manuals).find(x=>x.id===key)||rows(S.d.manuals).find(x=>x.id===key)
+    const name=safeTitle(data.manual)||safeTitle(book)
+    if(name)data={...data,manual_name:name}
+  }
   const event={id:'receipt-'+t+'-'+(++counter),at:stampCN(t),observed:t,actor_id:id,...setting(data,path,body,failed),
     kind:path+(mode&&mode!==path?'_'+mode:''),source:demo?'practice':'action',failed,pending:inProgress(data),
     path,body:talk?{channel:body.channel}:body,rejected,result:talk?{}:data,...describe(path,body,data,failed)}
@@ -90,7 +127,8 @@ function observe(kind,title,path,mode,summary,result={},live=true){
   publish({id:'change-'+t+'-'+(++counter),kind,actor_id:S.me.id,...setting(result),title,
     summary,source:'observation',observed:t,at:stampCN(t),path,body:{mode},result,failed:isFailure(result)||kind==='harvest_empty'},live)
 }
-function observeHarvest(prev,last){
+function observeHarvest(previous,last){
+  const prev=previous?.last_harvest
   if(!last||typeof last!=='object'||inProgress(last)||last.cancelled)return
   // A failed job can have a real final receipt too. Leave the original
   // outcome intact when recording it. A bare failure is not a new job.
@@ -110,7 +148,7 @@ function observeHarvest(prev,last){
     return false
   }))return
   const {kind,title,summary}=harvestNews(last)
-  observe(kind,title,'take','harvest',summary,last,!document.hidden)
+  observe(kind,title,'take','harvest',summary,gatheringPlace(last,previous),!document.hidden)
 }
 function detailChange(previous,before){
   const old=previous?.me_detail||{},now=S.self||{},d=S.d
@@ -123,7 +161,7 @@ function detailChange(previous,before){
       summary:delta.map(d=>d.label+' '+d.metric).join('，'),...setting()}
     events([row],false);emit('delta',row)
   }
-  observeHarvest(previous?.last_harvest,d.last_harvest)
+  observeHarvest(previous,d.last_harvest)
   if(document.hidden)return
   const covered=(path,act)=>latest.some(e=>['practice','action'].includes(e.source)&&
     !e.failed&&!e.pending&&e.path===path&&Date.now()-at(e)<4200&&(!act||(e.body?.action||e.body?.mode)===act))
@@ -132,9 +170,16 @@ function detailChange(previous,before){
     const combat_id=report.combat_id||report.id||d.combat?.id||previous?.combat?.id
     observe('battle_round','回合结算','fight','round',report.summary||('第 '+(report.round??'—')+' 轮 · 交锋回执'),{round_report:report,combat_id})
   }
-  if(!covered('move')&&(previous?.zone?.id!==d.zone?.id||previous?.zone?.inside!==d.zone?.inside)){
-    const room=rows(d.here?.places).find(p=>p.id===d.zone?.inside)
-    observe('move','抵达','move','move','抵达 '+(room?.name||d.zone?.name||where()),{zone_name:d.zone?.name})
+  const from=previous?.zone?.inside||'',to=d.zone?.inside||''
+  const sameZone=!!d.zone?.id&&previous?.zone?.id===d.zone.id
+  if(!covered('move')&&(previous?.zone?.id!==d.zone?.id||from!==to)){
+    const door=sameZone&&from!==to
+    const mode=door?(to?'in':'out'):'move'
+    const label=door?(to?'入室':'离开'):'抵达'
+    const name=to?roomName(to)||(sameZone&&roomName(to,previous)):door?roomName(from,previous)||roomName(from):''
+    const result={zone_name:d.zone?.name}
+    if(door){result.room_id=to||from;result.room_name=name}
+    observe('move',label,'move',mode,label+' '+(name||(door?'场所':d.zone?.name||where())),result)
   }
   if(d.combat?.id&&d.combat.id!==previous?.combat?.id&&!covered('fight')&&!d.combat.last_round)
     observe('battle_started','交锋','fight',d.combat.source||'fight','身陷交锋 · 第 '+(d.combat.round||1)+' 轮',{combat:d.combat})
@@ -142,7 +187,10 @@ function detailChange(previous,before){
     const job=d.gathering.job_id
     const acknowledged=job!=null&&latest.some(e=>e.path==='take'&&!e.failed&&e.pending&&
       (e.result?.gathering?.job_id??e.result?.job_id)===job)
-    if(!acknowledged)observe('harvest_started','采集中','take','gather','开始采集 '+safeTitle(d.gathering),{gathering:d.gathering})
+    if(!acknowledged){
+      const gathering=gatheringPlace(d.gathering)
+      observe('harvest_started','采集中','take','gather','开始采集 '+(gathering.pool_name||safeTitle(gathering)),{gathering})
+    }
   }
   if(!!before.cult!==!!S.me.cult&&!covered('train',S.me.cult?'meditate':'stop')){
     const label=S.me.cult?'开始打坐':'结束打坐'

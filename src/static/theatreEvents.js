@@ -1,4 +1,4 @@
-import {judgeRound,missedHit,perspective,stoneLocation} from './battleReport.js'
+import {judgeRound,missedHit,outcomeTitle,perspective,reportedBeast,stoneLocation} from './battleReport.js'
 import {eventRound,receiptRound,encounterEvidence,workEvidence} from './eventLedger.js'
 import {unsuccessful,refused,inProgress,burst,workFacts,harvestStacks} from './settlement.js'
 // Translate trusted *fields* to stage directions. Message bodies, narration and
@@ -181,6 +181,14 @@ export function roundOf(d={}){
   return rec(eventRound(d))
 }
 const elementSet=new Set(['fire','water','wood','earth','metal','ice','thunder','wind','none'])
+const essences={metal:'金',wood:'木',water:'水',fire:'火',earth:'土'}
+// Resolve the same resource in a starting job, a live pose and a receipt.
+// An explicit resource takes priority over scenery and decorative names.
+export function miningResource(job={},pool){
+  const resource=str(job.resource)||str(pool?.resource)
+  const text=resource||castName(pool)||str(job.pool_name)||castName(job)
+  return /矿|石脉|灵石|铜|精铁|玄铁|玄青铁|赤铁|灵晶|晶脉|月纹石|(?:^|_)(?:mine|ore|iron|coal|stone|copper|crystal)(?:_|$)/i.test(text)
+}
 function elementOf(...items){
   for(const obj of items){
     if(elementSet.has(obj?.element))return obj.element
@@ -193,7 +201,7 @@ function elementOf(...items){
 // so a quick gesture is still easy to read once the actor is at rest.
 const rates={move:1840,harvest:1460,gift:1330,letter:1660,trade:1360,market:1170,build:1860,forge:1780,
   smoke:1490,battle:1250,soul:1870,sight:1180,rift:1840,train:1710,use:1380,sect:1310,world:1070,break:2070}
-const ratesByMode={study:1620,temper:1660,test_root:1520,meditate:2020,forget:1530,copy:1640,brew:2050,forge:1930,
+const ratesByMode={study:1830,temper:1660,test_root:1520,meditate:2020,forget:1530,copy:1640,brew:2050,forge:1930,refine:2130,
   breed:1900,mine:1780,talisman:1610,stop:1100,inscribe:1620,eat:1420,impart:1430,portal:2280,
   guard:1030,defend:990,death:1510}
 function tempo(b){
@@ -279,7 +287,8 @@ export function activityContacts(ev,self,dir=classify(ev),data=facts(ev)){
   const relay=gift||dir.family==='letter'||dir.family==='trade'
   const actor=ev.anonymous?'':id(ev.actor_id||data.actor_id||data.attacker_id||relay&&(receiving?data.to_id:data.from_id)||localReceipt&&self)
   const target=ev.anonymous?'':id(ev.target_id||(b.target_id!=='stop'&&b.target_id)||b.pool_id||b.partner_id||b.to||b.dest||b.target||
-    data.target_id||data.beast_id||data.pool_id||data.victim_id||data.to||relay&&(receiving?data.from_id:data.to_id))
+    data.target_id||data.beast_id||data.pool_id||dir.key==='take_started'&&(data.gathering?.pool_id||data.gathering?.target_id)||
+    data.victim_id||data.to||relay&&(receiving?data.from_id:data.to_id))
   const raid=rec(data.beast_ambush)
   const victim=ev.anonymous?'':id(raid.victim_id||raid.target_id||data.victim_id||ev.victim_id||data.trap?.target_id||
     (raid.beast_id||raid.combat)&&actor!==raid.beast_id&&actor)
@@ -311,17 +320,18 @@ export function compose(ev={},context={}){
   if(ev.target_name||data.target_name)learn(target,{name:ev.target_name||data.target_name})
   const wildlife=dir.family==='battle'&&['hunt','tame'].includes(dir.mode)
   const beastName=str(data.beast?.name)||str(data.beast)||str(data.beast_name)
-  const beastKey=id(data.beast_id||data.pool_id||data.beast?.id||wildlife&&target)
-  if(beastKey&&(beastName||wildlife||data.beast_id))learn(beastKey,{beast:true,name:beastName})
+  const beastKey=reportedBeast(data,report,wildlife&&target)
+  if(beastKey&&(beastName||wildlife||data.beast_id))learn(beastKey,{beast:true,name:castName(get(beastKey))||beastName})
   for(const a of turns){
     const beast=a.mode==='pounce'||a.beast===true
-    learn(a.id,{...(beast?{beast:true}:{}),name:castName(a)||(beast?beastName:'')})
+    learn(a.id||a.actor_id,{...(beast?{beast:true}:{}),name:castName(a)})
     for(const hit of rows(a.hits))if(hit.target_name)learn(id(hit.target||hit.target_id),{name:hit.target_name})
   }
   const engaged=dir.family==='battle'||turns.length>0
   const result=engaged?perspective(ev,report,self,data):
     {...report,...rec(report.result),...rec(report.receipt),...d,...rec(data.receipt),...data}
   const outcome=judgeRound(report,self,{...result,mode:result.mode||b.mode||dir.mode})
+  outcome.title=outcomeTitle(outcome,result,self,k=>castName(get(k)))
   const {own}=outcome
   const won=rejected?undefined:outcome.won
   const drill=!!(report.drill||battle.drill||context.drill||ev.drill||ev.source==='practice')
@@ -338,14 +348,32 @@ export function compose(ev={},context={}){
     const prop=resolveItem(x,get)
     // The item index supplies a name and artwork, never evidence about
     // how much this event transferred, even when it has the very same ID.
-    return prop&&!engaged?{...prop,qty:scalar(x.qty),gained_qty:scalar(x.gained_qty)}:prop
+    return prop?{...prop,qty:scalar(x.qty),gained_qty:scalar(x.gained_qty)}:prop
   }).filter(Boolean)
-  const item=prizes[0]||resolveItem(first(b.item_id,b.item_key,b.tool_id,b.manual_id,b.base,data.item_id,data.item_key,data.item,
+  const lesson=dir.family==='train'&&['study','equip','forget'].includes(dir.mode)
+  const manual=lesson&&first(b.manual_id,data.manual_id,id(data.manual))
+  const book=lesson&&resolveItem(manual||data.manual,get)
+  const title=lesson&&(str(data.manual_name)||castName(data.manual)||castName(book))
+  const item=prizes[0]||book||resolveItem(first(b.item_id,b.item_key,b.tool_id,b.manual_id,b.base,data.item_id,data.item_key,data.item,
     gift?data.manual_id:undefined,dir.key==='take_ground'?b.target_id:undefined,rec(b.my_items?.[0]).item_id,
     b.goods,b.material_key,b.mode==='copy'&&b.manual_id),get)
-  const matter=Object.keys(rec(b.mats||data.experiment?.mats)).map(key=>resolveItem(key,get)).filter(Boolean)
+  const matter=Object.entries(rec(b.mats||data.mats||data.experiment?.mats)).filter(([,n])=>n>0)
+    .map(([key])=>resolveItem(key,get)).filter(Boolean)
+  // A compact journal or a public event can omit the book. Only a complete
+  // study request can distinguish observing nature from inspecting matter.
+  const studyForm=lesson&&dir.mode==='study'?(manual||book||title?'book':
+    ['action','practice','rehearsal'].includes(ev.source)&&b.action==='study'?(matter.length?'material':'sky'):''):''
+  if(studyForm==='sky')dir.label='观天地'
+  if(studyForm==='material')dir.label='观物参悟'
+  const refine=dir.mode==='refine'||dir.key==='smoke_burst'&&(b.mode||data.mode)==='refine'
+  const chosen=str(b.separate)||str(data.separate)||str(data.experiment?.separate)
+  const separate=refine&&lookup(essences,chosen)?chosen:''
+  if(dir.mode==='refine')dir.label=separate?'提纯 · '+essences[separate]:'精炼'
   const weapon=resolveItem(first(b.weapon_id,data.weapon_id),get)
-  const dest=str(data.zone_name||data.dest_name)||str(context.zone?.(b.dest))||castName(get(b.dest))
+  const door=dir.family==='move'&&['in','out'].includes(dir.mode)
+  const room=door&&(str(data.room_name)||castName(get(data.room_id||data.inside||b.dest))||castName(data.inside))
+  const dest=door?room||str(data.dest_name)||'场所':
+    str(data.zone_name||data.dest_name)||str(context.zone?.(b.dest))||castName(get(b.dest))
   const path=ev.path||dir.verb
   const work=workFacts(path,result).filter(([k,v])=>dir.key!=='smoke_burst'||v!=='炸炉')
   const confirmed=outcomeKnown(ev,result,dir,prizes)
@@ -354,25 +382,31 @@ export function compose(ev={},context={}){
     details.push(...tradeFacts(dir,result,b,confirmed))
     if(scalar(b.qty)!=null&&result.qty==null)details.push('申报 ×'+b.qty)
   }
+  const job=dir.key==='take_started'?rec(data.gathering):{}
   const bodyTarget=get(target)
-  if(dir.verb==='take'&&/矿|铁|晶|石脉/.test(castName(bodyTarget))&&['','started','harvest','finished'].includes(dir.mode)){
-    dir.mode='mine';dir.label='采矿'
+  const resource=harvest&&(job.resource||data.resource)
+  const pool_name=harvest&&(str(job.pool_name)||str(data.pool_name)||castName(job))
+  if(harvest&&!['ground','vault'].includes(dir.mode)&&miningResource({resource,pool_name},bodyTarget)){
+    dir.mode='mine'
+    if(!dir.failed)dir.label='采矿'
   }
   // qty can be a combined harvest or a requested amount. gained_qty belongs
   // to the individual stack, whereas item.qty can be the whole inventory.
   const quantity=engaged?scalar(data.qty)??scalar(result.gained_qty)??scalar(prizes[0]?.gained_qty)??scalar(result.harvest?.qty):
     stacks?stacks[0]?.qty??(!stacks.length&&!result.stones_minted?0:undefined):
     scalar(prizes[0]?.gained_qty)??scalar(result.gained_qty)??scalar(result.qty)
-  const base={...dir,actor,target,weapon,item,prizes,matter,details,subject:castName(item)||dest||castName(bodyTarget),range,round,drill,won,
+  const subject=title||studyForm==='material'&&castName(matter[0])||harvest&&(pool_name||castName(bodyTarget))||
+    castName(item)||dest||castName(bodyTarget)
+  const base={...dir,actor,target,weapon,item,prizes,matter,details,subject,studyForm,separate,range,round,drill,won,
     arrayBroken:ev.kind==='array_broken',
-    confirmed,quantity,
+    confirmed,quantity,minted:harvest&&confirmed&&scalar(result.stones_minted)>0,
     interrupted:!!(!engaged&&(result.trial_interrupted||result.interrupted||/_interrupted$/.test(ev.kind))),
     built:!!(!engaged&&dir.family==='build'&&result.built===true),
     tool:resolveItem(b.tool_id||data.tool_id,get),location:id(b.parent_id)||place,
     rejected:!!(rejected||ev.failed&&!turns.length&&(engaged||!unsuccessful(result))&&!['smoke','break','harvest'].includes(dir.family)&&
       data.won==null&&!data.botched&&!data.failed&&!data.busted&&!data.interrupted&&!data.trial_interrupted&&data.succeeded==null),
     pending:!dir.failed&&!!(ev.pending||inProgress(result)||dir.key==='take_started'),
-    element:elementOf(data,b,get(b.manual_id),weapon,item),fire:str(b.fire||b.fire_mode||data.fire_mode),recipe:str(b.mode||data.mode),
+    element:refine?separate:elementOf(data,b,get(b.manual_id),weapon,item),fire:str(b.fire||b.fire_mode||data.fire_mode),recipe:str(b.mode||data.mode),
     duration:tempo(dir),channel:str(b.channel||data.channel||ev.channel),
     craftMode:str(b.mode||data.mode),sender:actor===self}
   const beats=[]
@@ -419,7 +453,7 @@ export function compose(ev={},context={}){
     for(const [n,hit] of (hitting.length?hitting:[{}]).entries()){
       const miss=action.timeout?'':missedHit(hit,action)
       const evaded=miss==='闪避',missed=!!miss
-      const defenders=missed?[]:Object.entries(rec(hit.intercepted)).filter(([k,v])=>!!k&&Number.isFinite(v)).map(([id,amount])=>({id,amount}))
+      const defenders=missed?[]:Object.entries(rec(hit.intercepted)).filter(([k,v])=>!!k&&Number.isFinite(v)&&v>0).map(([id,amount])=>({id,amount}))
       const to=id(hit.target||hit.target_id||targets[n]||targets[0])
       const held=resolveItem(action.weapon||action.weapon_id,get)
       const other=turns.find(a=>a.id===to)

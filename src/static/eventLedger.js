@@ -91,8 +91,38 @@ const patch=(base,more)=>{
   }
   return out
 }
-// Match by participant *and occurrence*. A flurry can contain multiple
-// blows to the same target. Filling one must not erase or invent the next.
+// One account can contain only the second strike of the same fighter.
+// Reserve uniquely identifiable strikes before matching bare rows in order.
+// Every occurrence is consumed at most once, even for identical attacks.
+const hitFields=['impact','pursuit','blocked','hit','missed','evaded','dodged']
+function strikeIndex(item,indices,lead,key){
+  let choices=indices
+  const prefer=fn=>{
+    const match=choices.filter(i=>fn(lead[i]))
+    if(match.length)choices=match
+  }
+  if(key===actor){
+    const aims=a=>new Set([...(Array.isArray(a.targets)?a.targets:[a.targets]).map(k=>id(k)||object(k)&&actor(k)),
+      ...records(a.hits).map(target)].filter(Boolean))
+    const wanted=aims(item)
+    if(wanted.size){
+      prefer(a=>[...aims(a)].some(k=>wanted.has(k)))
+      prefer(a=>{const ids=aims(a);return ids.size===wanted.size&&[...ids].every(k=>wanted.has(k))})
+    }
+    if(item.mode)prefer(a=>a.mode===item.mode)
+    for(const k of ['weapon_id','item_id'])if(item[k])prefer(a=>a[k]===item[k])
+    if(Array.isArray(item.manuals)&&item.manuals.length){
+      const keyOf=x=>id(x)||object(x)&&actor(x)
+      const manuals=item.manuals.map(keyOf).filter(Boolean)
+      prefer(a=>Array.isArray(a.manuals)&&a.manuals.some(v=>manuals.includes(keyOf(v))))
+    }
+    for(const h of records(item.hits))for(const k of hitFields)if(h[k]!=null)
+      prefer(a=>records(a.hits).some(v=>target(v)===target(h)&&v[k]===h[k]))
+  }else{
+    for(const k of hitFields)if(item[k]!=null)prefer(h=>h[k]===item[k])
+  }
+  return choices.length===1?choices[0]:undefined
+}
 function braid(a,b,key,combine){
   const first=records(a),rest=records(b)
   const swap=rest.length>first.length
@@ -104,15 +134,24 @@ function braid(a,b,key,combine){
     if(!pool.has(k))pool.set(k,[])
     pool.get(k).push(i)
   }
+  const claimed=new Map()
+  for(const [n,item] of extra.entries()){
+    const slots=pool.get(key(item))
+    if(!slots||slots.length<2)continue
+    const i=strikeIndex(item,slots,lead,key)
+    if(i==null)continue
+    claimed.set(n,i)
+    slots.splice(slots.indexOf(i),1)
+  }
   // Neither account of a group fight needs to contain *all* participants.
   // Insert unmatched named actions before the next shared anchor. Never
   // throw away the third fighter and turn a partial report into a duel.
   const before=new Map(),out=lead.slice()
   let pending=[]
-  for(const item of extra){
+  for(const [n,item] of extra.entries()){
     const k=key(item)
     if(!k)continue
-    const i=pool.get(k)?.shift()
+    const i=claimed.get(n)??pool.get(k)?.shift()
     if(i==null){pending.push(item);continue}
     if(pending.length){before.set(i,pending);pending=[]}
     out[i]=swap?combine(item,lead[i]):combine(lead[i],item)

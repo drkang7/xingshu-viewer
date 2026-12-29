@@ -182,9 +182,31 @@ function make(){
   output=mix.output
   score=new Score(ctx,stage.music,title=>emit('score',title))
 }
+// While stepping through adjacent chapters, only the decoded samples are
+// reusable. A one-frame decoder must never pin a completed recording, its
+// automation, or its audio graph. The viewer discards the shelf on exit.
+function borrowSounds(track,shelf,rate){
+  if(!shelf.library){
+    const library=track.library
+    library.ctx=ctx?.sampleRate===rate?ctx:new OfflineAudioContext(2,1,rate)
+    if(stage?.ctx.sampleRate===rate)library.neighbor=stage.library
+    shelf.library=library
+  }
+  track.library=shelf.library
+}
+function takeTheme(player,key,shelf){
+  if(!shelf)return player.fetch(key)
+  if(shelf.theme?.key===key)return shelf.theme.audio
+  const playing=score?.track?.key===key&&score.track.voices.map(v=>v.buffer)
+  const audio=playing?.length===2&&playing.every(Boolean)?Promise.resolve(playing):
+    score?.pending.get(key)||player.fetch(key)
+  shelf.theme={key,audio}
+  audio.then(v=>{if(!v&&shelf.theme?.audio===audio)shelf.theme=null})
+  return audio
+}
 // Render on a separate audio graph and fixed clock. No source or gain is
 // connected to, paused on or borrowed from the presentation being watched.
-export async function renderMovieSound({cues=[],durationMs,event,soundSetting}={}){
+export async function renderMovieSound({cues=[],durationMs,event,soundSetting,shelf,signal}={}){
   const settings={...sound}
   if(!settings.enabled||!channels.some(k=>settings[k]>0)||!Number.isFinite(durationMs)||durationMs<=0)return null
   const events=cues.filter(v=>v&&Number.isFinite(v.timeMs)&&v.timeMs>=0&&v.timeMs<durationMs)
@@ -194,6 +216,7 @@ export async function renderMovieSound({cues=[],durationMs,event,soundSetting}={
   const edges=bus(ac,0,ac.destination)
   const mix=makeMix(ac,settings,edges)
   const track=mix.stage
+  if(shelf)borrowSounds(track,shelf,rate)
   // The scene has already resolved nested rooms, arrival destinations and
   // historical daylight. Keep recordings on that shot even if the live
   // character moves while an action or background is still loading.
@@ -217,10 +240,11 @@ export async function renderMovieSound({cues=[],durationMs,event,soundSetting}={
     const meditating=events.some(c=>['rest','meditate','cultivate'].includes(c.mode))
     const key=themeFor(id,phase,{fighting,meditating})
     const score=new Score(ac,track.music,()=>{})
-    tasks.push(score.fetch(key).then(data=>{if(data)score.start(key,data)}))
+    tasks.push(takeTheme(score,key,shelf).then(data=>{if(data&&!signal?.aborted)score.start(key,data)}))
   }
   tasks.push(track.sequenceMovie(events))
   await Promise.all(tasks)
+  if(signal?.aborted)return null
   return ac.startRendering()
 }
 function follow(){

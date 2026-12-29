@@ -46,7 +46,14 @@ const clean=btn('chip','收起画面文字',()=>{
   notes.show(!caption.hidden,cursor)
   fitControls()
 },'净画')
-const volume=btn('chip memory-audio','音景',()=>audio.toggleSound())
+const volume=btn('chip memory-audio','音景',()=>{
+  const before=performance.now()
+  audio.toggleSound()
+  // The browser opens the output device synchronously on first gesture.
+  // That setup time must not spend the viewer's wind-up or contact frame.
+  const delay=performance.now()-before
+  if(running&&delay>18)origin+=delay
+})
 volume.setAttribute('aria-keyshortcuts','V')
 const cameraLabel=h('span','','第一视角')
 const camera=btn('chip film-camera','第一视角',changeCamera,cameraLabel,h('kbd','','F'))
@@ -79,7 +86,7 @@ progress.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRigh
 const c=theater.getContext('2d',{alpha:false})
 const framing={floorRatio:0}
 let job=0,scene,buffer,raf,index,speed=1,origin=0,cursor=0,queue=[],running=false,silence,cycle
-let rendering,unfocused=false,sample=false,wantsFirst=false
+let rendering,shelf,renderJob,unfocused=false,sample=false,wantsFirst=false
 let fitTimer,fitting
 let pointerButton,returnKey
 const origins=new WeakMap()
@@ -187,7 +194,11 @@ function volumeIcon(){
 function soundtrack(){
   if(!scene||!audio.sound.enabled||buffer)return
   const token=job
-  rendering??=audio.renderMovieSound({event:queue[index],soundSetting:scene.soundSetting,cues:scene.monitorCues||scene.cues,durationMs:scene.durationMs})
+  if(rendering)return rendering
+  shelf??={}
+  renderJob=new AbortController()
+  rendering=audio.renderMovieSound({event:queue[index],soundSetting:scene.soundSetting,
+    cues:scene.monitorCues||scene.cues,durationMs:scene.durationMs,shelf,signal:renderJob.signal})
     .then(track=>{if(token===job)buffer=track})
     .catch(()=>{})
     .finally(()=>{if(token===job)rendering=null})
@@ -237,7 +248,11 @@ function resume(){
 }
 function tick(now){
   if(!running||!scene)return
-  draw((now-origin)*speed)
+  // A stale frame timestamp can predate a keypress that reopened audio.
+  // Keep silent video continuous across a cold decode or a busy computer.
+  const gap=now-origin-cursor/speed
+  if(gap>165&&!silence)origin+=gap-65
+  draw(Math.max(cursor,(now-origin)*speed))
   if(cursor<scene.durationMs){raf=requestAnimationFrame(tick);return}
   pause()
   if(index+1<queue.length)cycle=setTimeout(()=>switchShot(1),350)
@@ -246,6 +261,7 @@ function clear(){
   clearTimeout(fitTimer);fitting=null
   camera.disabled=true
   ++job;pause();notes.reset()
+  renderJob?.abort();renderJob=null
   progress.value='0';progress.removeAttribute('max')
   timecode.textContent=''
   scene?.dispose();scene=buffer=rendering=null
@@ -254,7 +270,7 @@ let pendingThreat=null
 function finish(message='',restore=false){
   if(!glass.open)return
   pendingThreat=null
-  glass.close();clear();queue=[]
+  glass.close();clear();queue=[];shelf=null
   S.reviewing=false;sample=false;picker.hidden=true;picker.replaceChildren()
   book.hidden=camera.hidden=true;pointerButton=null;wantsFirst=false
   glass.classList.remove('film-sample','film-book','film-opening')

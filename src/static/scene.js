@@ -329,6 +329,8 @@ export async function scenery(reset=false){
     lastKey=k;moveBackdrop()
   }
   if(!$('intro').hidden){
+    // Let the first workshop action use its real props even on a cold cache.
+    asset('atelier')
     await Promise.all(board.filter(p=>p.main||p.whale).map(p=>artReady(p.art)))
     dressRoom().then(()=>{for(const p of board)if(p.main||p.whale)fitSuit(p.art)})
     $('intro').classList.add('fade')

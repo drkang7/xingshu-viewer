@@ -13,7 +13,7 @@ const proper=(x,n=9)=>/^(?:p|npc|it|trd|org|ct|pl|f|combat|pool|beast|res)_[a-z\
 const noun=x=>proper(castName(x),12)
 const join=(...a)=>a.filter(Boolean).join(' · ')
 const itemCount=(x,n)=>!x?'':x+(num(n)&&n>1?' ×'+n:'')
-const work=b=>b.mode==='brew'?.764:b.mode==='forge'||b.mode==='mine'?.795:
+const work=b=>b.mode==='brew'?.764:b.mode==='forge'||b.mode==='mine'||b.mode==='refine'?.795:
   b.mode==='harvest'||b.family==='harvest'?.558:b.mode==='talisman'||b.mode==='copy'?.704:
   b.family==='smoke'?.456:b.family==='gift'||b.family==='trade'?.537:b.family==='break'?.522:.49
 const way={low:'文火',mid:'中火',high:'武火'}
@@ -93,6 +93,7 @@ function battle(shot,b,self,find){
     const guards=b.defenders||[]
     const guard=guards[0]
     if(guard){
+      if(b.target&&b.target!==self)title.subject=proper(find(b.target),7)
       const who=guard.id===self?'我':whom(guard.id)
       const label=guards.length===1?who+'代挡':'合力代挡'
       title.field={role:'guard',at:.50,word:label,value:guards.length===1?pct(guard.amount):'',tone:'ward'}
@@ -148,7 +149,7 @@ function ordinary(b,self,find){
     return lead
   }
   if(b.failed){
-    const label=b.mode==='empty'?'扑空':b.mode==='interrupted'?'采集受阻':b.interrupted?'中断':
+    const label=b.key==='take_empty'||b.mode==='empty'?'扑空':b.key==='take_interrupted'||b.mode==='interrupted'?'采集受阻':b.interrupted?'中断':
       b.mode==='trial'?'渡劫受阻':b.family==='break'?'未能突破':'未成'
     if(label!==lead.what)declare(label,'','warning')
     if(b.family==='harvest'&&b.interrupted&&b.prizes?.[0]?.gained_qty>0&&have)declare('已得',have,'silver')
@@ -308,9 +309,11 @@ export function chapterFor({shot,beat:b,start,duration,end},self,find){
     b.mode==='end'?.19:work(b)
   const present=b.family==='forge'&&b.confirmed&&b.prizes?.length&&['forge','refine','brew'].includes(b.mode)
   const hit=copy.end?.22:present?.89:exact
-  const at=Math.min(Math.ceil(start+duration*hit),end-1)
   const resultAt=Math.ceil(start+duration*(copy.field?.at??0))
   const detailAt=Math.ceil(start+duration*(copy.after||0))
+  // Stop on the first frame that shows both the gesture and its receipt.
+  // The physical hit may precede a harvest name or a trap's final charge.
+  const at=Math.min(end-1,Math.max(Math.ceil(start+duration*hit),resultAt,copy.detail?detailAt:0))
   const label=join(copy.actor,copy.what,copy.subject)
   return {start,end,at,resultAt,detailAt,label,copy}
 }

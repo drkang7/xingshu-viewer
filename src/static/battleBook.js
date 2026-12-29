@@ -1,6 +1,6 @@
 import {S,h,on,emit,btn,limit,icon,where} from './core.js'
 import {eventRound} from './eventLedger.js'
-import {oldSites,clock,groupBattles,mergeRounds,missedHit,moveName,nameFor,pct,playback,readCombat,rewards,shortReport,slots,strikeLines,verdict} from './battleReport.js'
+import {attackMiss,oldSites,clock,groupBattles,mergeRounds,missedHit,moveName,nameFor,pct,playback,readCombat,rewards,shortReport,slots,strikeLines,verdict} from './battleReport.js'
 
 const itemName=x=>x?.display_name_ugc?.text||x?.display_name||x?.name
 function names(){
@@ -17,6 +17,7 @@ const timeAt=row=>clock(row.at).split(' ').at(-1)
 // A guard can be the first participant and can even have us as a target.
 // Only infer a rival from a hostile exchange or a personal defeat credit.
 const aimed=new Set(['attack','strike','kill','seize','siphon','hunt','rob','chase','pounce','spar','tame'])
+const covered=(a,h,self)=>Number.isFinite(h.intercepted?.[self])&&h.intercepted[self]>0&&!missedHit(h,a)
 function rivals(row,self){
   const ids=new Set()
   const add=k=>{if(k&&k!==self&&k!=='system')ids.add(k)}
@@ -28,7 +29,7 @@ function rivals(row,self){
     const targets=(a.hits||[]).filter(h=>attack||h.blocked!=null||h.impact>0||missedHit(h,a)).map(h=>h.target)
     if(attack&&a.targets)targets.push(...a.targets)
     if(a.id===self)targets.forEach(add)
-    else if(targets.includes(self))add(a.id)
+    else if(targets.includes(self)||a.hits?.some(h=>covered(a,h,self)))add(a.id)
   }
   return ids
 }
@@ -46,10 +47,48 @@ function listLabel(group){
   const row=group.last
   return [timeAt(row)+' '+verdict(row,S.me.id).title,opponent(group),location(row),row.at&&clock(row.at).slice(0,5)].filter(Boolean).join(' · ')
 }
+export function ticketLines(row,self){
+  // The participant's aggregate state can carry an earlier move's hits.
+  // A two-line caption must use the actual strike it names.
+  const own=row.actions.findLast(a=>a.id===self&&a.mode)||row.actions.findLast(a=>a.id===self)
+  const who=(k,fallback)=>nameFor(row,k,self,()=>'',fallback)
+  const opponents=rivals(row,self)
+  const opposing=row.actions.find(a=>opponents.has(a.id)&&a.hits?.some(h=>h.target===self||covered(a,h,self)))||
+    row.actions.find(a=>opponents.has(a.id))
+  return [own,opposing].filter(Boolean).map(a=>{
+    const hit=a.hits?.find(h=>covered(a,h,self))||a.hits?.find(x=>x.target===self)||a.hits?.[0]
+    const miss=attackMiss(hit,a,who)
+    let result=slots(a)
+    if(a.escape!=null)result=a.escape?'脱身':'受阻'
+    else if(hit&&covered(a,hit,self)){
+      const recipient=hit.target?limit(who(hit.target,'同伴'),5)+'，':''
+      result=recipient+'我代挡 '+pct(hit.intercepted[self])
+    }else if(miss)result=miss
+    else if(hit)result=[(hit.pursuit?'追击':'')+(hit.blocked?'被格挡':hit.blocked===false?'破防':'交击'),
+      hit.impact?'冲击 '+pct(hit.impact):''].filter(Boolean).join(' ')
+    else if(a.mode==='guard'&&!a.timeout&&a.targets?.length)result=limit(who(a.targets[0],'同伴'),6)
+    return [limit(who(a.id),6),moveName(a),result].filter(Boolean).join('  ')
+  })
+}
+
+// The roster can be outside last_round. A final snapshot sometimes arrives
+// just after combat closes. Only borrow a previous roster for the same ID.
+export function battleSnapshot(d,self,previous){
+  const r=eventRound(d)
+  if(!r)return
+  const fight=r.combat_id||r.id,active=d.combat||d.me?.combat
+  const prior=previous?.me?.id===self&&(previous.combat||previous.me?.combat)
+  let group=active&&(!fight||!active.id||active.id===fight)?active:undefined
+  if(!group?.members?.length&&fight&&prior?.id===fight&&
+      (!d.world_epoch||!previous.world_epoch||d.world_epoch===previous.world_epoch))group=prior
+  const combat=group?.members?.length?{id:group.id,members:group.members}:undefined
+  return {id:'report/'+(fight||r.at||'')+'/'+r.round,kind:'battle_round',source:'observation',
+    actor_id:self,zone_id:r.zone_id||group?.zone_id||d.zone?.id,
+    result:{round_report:r,combat_id:fight||active?.id,combat}}
+}
 // A repeat from /look can resolve more names, sort them, or correct a
 // timestamp. Only flag a new exchange, a changed move or a result.
 const noticeKey=row=>JSON.stringify([row.round,row.finished,row.actions,row.facts,row.manyParticipants])
-const zoneOf=d=>d.combat?.zone_id||d.zone?.id
 function readSaved(key){
   if(!key)return []
   try{
@@ -95,7 +134,7 @@ export function attachBattles(dock){
   })
   dock.append(ticket)
   document.body.append(book)
-  let key='',scope='',saved=true,rows=[],groups=[],selected='',ticketSignature='',unread=false,shown=null,bookmark
+  let key='',scope='',saved=true,rows=[],groups=[],selected='',ticketSignature='',unread=false,shown=null,bookmark,priorScene
   function close(){
     if(book.hidden)return
     book.hidden=true
@@ -106,7 +145,7 @@ export function attachBattles(dock){
   function reset(){
     close()
     ticket.hidden=true;ticketSignature='';ticket.replaceChildren()
-    visited.clear();key=scope='';rows=[];groups=[];saved=true;unread=false
+    visited.clear();key=scope='';rows=[];groups=[];saved=true;unread=false;priorScene=undefined
     history.replaceChildren();heading.textContent='';bookmark=null
   }
   function current(){
@@ -157,19 +196,7 @@ export function attachBattles(dock){
     if(!row){ticket.hidden=true;return}
     const {title,own,tone}=verdict(row,S.me.id)
     const info=[timeAt(row).slice(0,5),row.round?'第 '+row.round+' 轮':'',own?.ward!=null?'护体 '+pct(own.ward):''].filter(Boolean).join(' · ')
-    const brief=[]
-    if(unread){
-      const who=k=>nameFor(row,k,S.me.id)
-      const opponents=rivals(row,S.me.id)
-      const opposing=row.actions.find(a=>opponents.has(a.id)&&a.hits?.some(h=>h.target===S.me.id))||
-        row.actions.find(a=>opponents.has(a.id))
-      for(const a of [own,opposing].filter(Boolean)){
-        const hit=a.hits?.find(x=>x.target===S.me.id)||a.hits?.[0]
-        const result=a.escape!=null?(a.escape?'脱身':'受阻'):hit?missedHit(hit,a)||[(hit.pursuit?'追击':'')+
-          (hit.blocked?'被格挡':hit.blocked===false?'破防':'交击'),hit.impact?'冲击 '+pct(hit.impact):''].filter(Boolean).join(' '):slots(a)
-        brief.push([limit(who(a.id),6),moveName(a),result].filter(Boolean).join('  '))
-      }
-    }
+    const brief=unread?ticketLines(row,S.me.id):[]
     const sig=JSON.stringify([title,info,row.site,row.at,unread,tone,S.demo,brief])
     if(sig===ticketSignature)return
     ticketSignature=sig
@@ -267,7 +294,8 @@ export function attachBattles(dock){
     if(goods.length)line.append(h('small','','结算'),...goods.map(x=>h('span','',x)))
     const hunting=latest.mode==='hunt'
     if(!end)line.append(h('small','','仅收到本轮战报，整场结果待确认。'))
-    else if(title==='交锋结束')line.append(h('small','','已结束，回执未注明胜负。'))
+    else if(title==='交锋结束')line.append(h('small','',
+      latest.facts.winner||latest.facts.loser?'已结束，未能核对胜负双方。':'已结束，回执未注明胜负。'))
     if(end&&hunting&&latest.facts.drops==null&&latest.facts.loot_stones==null&&latest.facts.ground_stones==null)
       line.append(h('small','','未收到战利品明细。'))
     if(line.childNodes.length)report.append(line)
@@ -281,15 +309,15 @@ export function attachBattles(dock){
   on('battleBook',open)
   on('battleClose',close)
   on('battleData',({events,live})=>ingest(events,live))
-  function snapshot(live=false){
+  function snapshot(live=false,previous){
     if(!current())return
     if(S.d.zone?.id&&S.d.zone?.name)visited.set(S.d.zone.id,S.d.zone.name)
-    const r=eventRound(S.d)
-    if(r)ingest([{id:'report/'+(r.id||r.combat_id||r.at||'')+'/'+r.round,kind:'battle_round',source:'observation',
-      actor_id:S.me.id,zone_id:r.zone_id||zoneOf(S.d),result:{round_report:r,combat_id:r.combat_id||r.id||S.d.combat?.id}}],live)
+    const e=battleSnapshot(S.d,S.me.id,previous===priorScene?previous:undefined)
+    priorScene=S.d
+    if(e)ingest([e],live)
   }
   on('ready',()=>{ingest(S.events);snapshot()})
-  on('me',({previous}={})=>snapshot(!!previous?.me?.id&&previous.me.id===S.me?.id))
+  on('me',({previous}={})=>snapshot(!!previous?.me?.id&&previous.me.id===S.me?.id,previous))
   on('reset',reset)
   for(const type of ['closeAll','gallery','roles','panel','map','openChat','clean','play','changeView'])on(type,close)
   if(S.initial){ingest(S.events);snapshot()}
