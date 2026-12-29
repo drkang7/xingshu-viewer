@@ -2,6 +2,15 @@ import {interiors,currentInterior} from './interior.js'
 import {regions,landmarks,isShop} from './regions.js'
 import {census} from './vista.js'
 import {classify} from './theatreEvents.js'
+
+// Decide before allocating any display surface. Never restart or replace
+// a user's live session to change the rendering path.
+export const appearanceKey='viewer.appearance.3'
+export const compatible=(()=>{
+  try{return JSON.parse(localStorage.getItem(appearanceKey)||'{}')?.compatible===true}
+  catch{return false}
+})()
+
 // The only DOM construction path for game content is a text node.
 // Never pass a game value into a URL, style, HTML parser, selector or executable string.
 export const $ = id => document.getElementById(id)

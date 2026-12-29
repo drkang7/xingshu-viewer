@@ -1,9 +1,9 @@
 // Per-browser presentation preferences, with a single, explicit diagnostics view.
-import {S,h,btn,tag,row,section,emit,on,identity,plain,toast,limit,stamp,icon,where,field} from './core.js'
+import {S,appearanceKey,compatible,h,btn,tag,row,section,emit,on,identity,plain,toast,limit,stamp,icon,where,field} from './core.js'
 import {pilot} from './pilot.js'
 import {refresh,inspect} from './data.js'
 
-const file='viewer.appearance.3'
+const file=appearanceKey
 let conf={}
 try{conf=JSON.parse(localStorage.getItem(file)||'{}')||{}}catch{}
 const seen=['large','calm','technical']
@@ -21,7 +21,15 @@ apply()
 function save(settings){
   conf={...conf,...settings}
   const flags=Object.fromEntries(seen.map(key=>[key,active(key)]))
-  try{localStorage.setItem(file,JSON.stringify({...flags,pace:pace()}))}catch{}
+  try{
+    localStorage.setItem(file,JSON.stringify({...flags,pace:pace(),compatible:active('compatible')}))
+    if('compatible' in settings)toast(active('compatible')===compatible?'继续使用当前绘制方式':'偏好已保存。方便时刷新页面生效。')
+  }catch{
+    if('compatible' in settings){
+      conf.compatible=compatible
+      toast('浏览器未能保存绘制偏好')
+    }
+  }
   apply()
 }
 export function paceOptions(heading='行动节奏'){
@@ -41,7 +49,7 @@ export function paceOptions(heading='行动节奏'){
   paint()
   return bar
 }
-const options=[['large','放大正文'],['calm','减少动效'],['technical','技术模式']]
+const options=[['large','放大正文'],['calm','减少动效'],['compatible','兼容绘制'],['technical','技术模式']]
 export function switches(){
   const holder=h('div','chips prefs')
   for(const [id,label] of options){
@@ -50,6 +58,7 @@ export function switches(){
       button.setAttribute('aria-pressed',String(active(id)))
       button.textContent=(active(id)?'✓ ':'')+label
     }
+    if(id==='compatible')button.title='显卡卡顿或黑屏时试用，刷新后生效'
     paint();holder.append(button)
   }
   return holder
@@ -100,6 +109,7 @@ export function controls(){
   const box=section('偏好与连接',paceOptions(),
     h('p','desc','下一次行动起调整现场节奏，剧场里也能切换。回看时点「1×」单独调速。'),
     switches(),h('p','desc','减少动效会停在关键姿势。技术模式可查看脱敏后的详细数据。'),
+    h('p','desc','画面长时间卡住时，可以开启兼容绘制后刷新。保留完整动作，部分设备帧率会降低。'),
     row('身份',S.guest?'公开观景':(role?role.demo?'离线演练':'真人操控':'只读观战')+' · '+(S.me.name||'连接中')),
     row('即时连接',S.demo?'仅本地':S.guest?'公开快照':role&&!pilot.auto?'自动刷新已暂停':S.live?'天音相连':'定时快照'),
     row('最近同步',S.lastSuccess?new Date(S.lastSuccess).toLocaleTimeString('zh-CN',{hour12:false}):'等待初次响应'),

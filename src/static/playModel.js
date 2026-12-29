@@ -1,4 +1,4 @@
-import {unsuccessful,inProgress} from './settlement.js'
+import {unsuccessful,inProgress,workIntent,workLots,lotTitle} from './settlement.js'
 import {deskRound,practiceReports,rejectedOrder} from './playOutcome.js'
 // The action desk is a view on the existing scene. This module is deliberately
 // free of DOM, storage, network and account credentials.
@@ -10,7 +10,7 @@ import {
   rememberDeed,estateReceipt,withoutSecrets,msg,person
 } from './playRules.js'
 import {normalizeScene,normalizeWorld,roomId} from './playEnvelope.js'
-export {normalizeScene} from './playEnvelope.js'
+export {normalizeScene,takeOrigin,vaultChoice} from './playEnvelope.js'
 
 export const plans={
   move:['行程','zone','可留空查看能到哪里。'],
@@ -90,18 +90,35 @@ export const actionLabel=(path,v={})=>{
   const [title,key]=verbs[path]
   return key&&v[key]?modeLabel(path,v[key]):title
 }
-export function record(role,path,body,data){
+function waitingFor(path,body,request,data){
+  if(path==='trade'&&(request.offer||body.action==='offer'))return '待签收'
+  if(path==='trade'&&body.action==='accept')return '待交割'
+  const lot=path==='make'&&workLots(data.forming).find(x=>x.remaining!==0)
+  return lot?lotTitle(lot.role):'待结算'
+}
+function objectMessage(path,request,data){
+  if(!data.item||data.note||data.message||data.summary||data.outcome)return msg(data)
+  // An object on a handoff receipt is not necessarily an acquisition.
+  const label=path==='give'?'交付物品':path==='trade'&&request.intent==='soul'?'承魂器':''
+  return label?lines(label,display(data.item)):msg(data)
+}
+export function record(role,path,body,data,origin){
   if(!data||body?.preview||!pathList.includes(path))return
-  const cmd={path,body:body||{},title:actionLabel(path,body)}
+  const request=workIntent(path,body||{},data,path,origin)
+  const cmd={path,body:body||{},title:request.label||actionLabel(path,body||{})}
   if(path==='build')rememberDeed(role,cmd.body,data)
   const round=deskRound(data,false,path,cmd.body)
   const battle=['fight','move','use'].includes(path)||data.combat||round||data.beast_ambush
   const receipt=battle?recordBattle(role,data,cmd):undefined
-  const failed=rejectedOrder(data)||unsuccessful(receipt?{...data,won:receipt.won}:data)
-  const pending=!failed&&!receipt&&(inProgress(data)||!round&&!!data.combat?.submitted)
-  const message=receipt?.message||(path==='build'&&estateReceipt(data))||(failed&&!data.note?'未成，详情见回执。':pending&&!data.note?'已受理，等待结算。':msg(data))
+  const judged=request.pending?{...data,pending:true}:data
+  const failed=request.denied||rejectedOrder(data)||unsuccessful(receipt?{...judged,won:receipt.won}:judged)
+  const pending=!failed&&!receipt&&(inProgress(judged)||!round&&!!data.combat?.submitted)
+  const waitLabel=pending?waitingFor(path,cmd.body,request,data):''
+  const wait=waitLabel==='待签收'?'提议已送出，等待对方签收。':waitLabel==='待交割'?'签收请求已送出，等待交割回执。':'已受理，等待结算。'
+  const message=receipt?.message||(path==='build'&&!request.intent&&estateReceipt(data))||
+    (failed&&!data.note?'未成，详情见回执。':pending&&!data.note?wait:objectMessage(path,request,data))
   const entry={at:new Date().toLocaleTimeString('zh-CN',{hour12:false}),ok:!failed,pending,
-    path,mode:body?.mode,title:receipt?.title||cmd.title,message,receipt,data:withoutSecrets(data)}
+    path,mode:body?.mode,title:receipt?.title||cmd.title,message,receipt,...pending&&{waitLabel},data:withoutSecrets(data)}
   role.logs.unshift(entry)
   role.logs.length=Math.min(role.logs.length,80)
   return entry
@@ -109,8 +126,12 @@ export function record(role,path,body,data){
 export function outcome(role,path,data){
   const entry=role.logs[0]
   if(entry?.path===path&&JSON.stringify(entry.data)===JSON.stringify(withoutSecrets(data)))return entry
-  const failed=rejectedOrder(data)||unsuccessful(data)
-  return {ok:!failed,title:actionLabel(path,data),message:msg(data),data:withoutSecrets(data)}
+  const request=workIntent(path,{},data)
+  const judged=request.pending?{...data,pending:true}:data
+  const failed=request.denied||rejectedOrder(data)||unsuccessful(judged)
+  const pending=!failed&&inProgress(judged)
+  return {ok:!failed,pending,...pending&&{waitLabel:waitingFor(path,data,request,data)},
+    title:request.label||actionLabel(path,data),message:objectMessage(path,request,data),data:withoutSecrets(data)}
 }
 
 // Contextual actions are suggestions only. They never submit a command and

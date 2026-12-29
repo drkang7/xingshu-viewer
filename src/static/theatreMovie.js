@@ -1,6 +1,6 @@
 // A shot rendered at a requested timestamp. It owns a camera, an optical
 // plate and a small wind simulation. Live stage clocks and DOM stay untouched.
-import {S,active,painting,zone,places,src,artReady,zones,nights} from './core.js'
+import {S,compatible,active,painting,zone,places,src,artReady,zones,nights} from './core.js'
 import {interiors,interior,landscape} from './interior.js'
 import {Breeze} from './breeze.js'
 import {climate} from './effects.js'
@@ -65,7 +65,7 @@ const grades={
 function layer(w,h){
   const surface=document.createElement('canvas')
   surface.width=w;surface.height=h
-  return surface.getContext('2d')
+  return surface.getContext('2d',{willReadFrequently:compatible||undefined})
 }
 function plates(w,h,env,bg,frame){
   // Crop the actual painting without stretching it. Reserve overscan for

@@ -45,9 +45,9 @@ const forms={
   // turn, pull the finished bead out, then receive it on an open palm.
   brew:[[0,...idle],[.115,105,84,-.11,175,93,.131,52,118,-127],[.218,153,-73,-.46,139,34,-.048,26,130,-136],
     [.335,234,-29,-.33,241,101,.111,52,151,-142],[.447,272,125,.35,173,-43,.201,88,157,-151],
-    [.584,157,-72,-.49,262,109,.038,33,149,-136],[.668,196,8,-.06,172,27,.036,37,123,-111],
-    [.726,272,101,.376,241,96,.219,73,143,-154],[.808,242,36,.049,174,-107,.109,37,124,-128],
-    [.892,229,108,-.067,114,38,.039,28,119,-103],[.955,188,85,-.136,99,50,-.008,21,107,-101],[1,...idle]],
+    [.573,178,16,-.35,245,102,.062,46,149,-136],[.671,206,53,-.06,184,23,.163,73,128,-120],
+    [.726,272,101,.376,179,51,.219,73,143,-154],[.819,228,35,.049,152,-38,.099,39,124,-128],
+    [.892,229,108,-.067,154,31,.039,28,119,-103],[.955,188,85,-.136,146,61,-.008,21,107,-101],[1,...idle]],
   bow:[[0,...idle],[.24,109,24,-.17,112,36,.07,27,108,-118],[.5,118,82,.47,155,72,.423,63,118,-116],
     [.67,121,65,.44,147,55,.38,64,116,-112],[1,...idle]],
   gather:[[0,...idle],[.22,102,189,-.04,167,170,.28,104,162,-145],[.42,107,284,.87,143,203,.58,257,149,-234],
@@ -183,17 +183,25 @@ const begin=[0,...poised],finish=[1,...poised]
 const cut=[307,27,.052,24,119,.306,84]
 const thrust=[320,49,.016,168,71,.27,84]
 const lower=[227,161,.23,119,52,.142,71]
+// The last loaded frame also starts the contact path. Keep one source
+// for the wrist location and weapon pitch on either side of this seam.
+const chamber={
+  sword:[.337,157,-144,-2.49,215,-22,-.101,87],
+  heavy:[.37,158,-161,-2.52,171,-71,-.089,93],
+  spear:[.368,-44,149,-.135,235,51,-.061,89]
+}
+const weaponForm=(b,action)=>['axe','warhammer'].includes(b.grip?.key||b.weapon?.key)?'heavy':action
 const battleForms={
   sword:[begin,[.136,202,60,-1.34,154,101,.018,43],
-    [.271,173,-122,-2.35,204,1,-.128,91],[.337,157,-144,-2.49,215,-22,-.101,87],
+    [.271,173,-122,-2.35,204,1,-.128,91],chamber.sword,
     [.411,214,-108,-1.82,178,1,.077,59],[.50,...cut],
     [.514,...cut],[.617,283,121,.52,16,134,.35,107],[.767,...lower],finish],
   heavy:[begin,[.128,181,48,-1.47,168,86,-.02,60],
-    [.277,146,-147,-2.44,165,-54,-.171,114],[.37,158,-161,-2.52,171,-71,-.089,93],
+    [.277,146,-147,-2.44,165,-54,-.171,114],chamber.heavy,
     [.432,223,-99,-1.67,224,5,.131,69],[.50,...cut],
     [.524,...cut],[.647,249,166,.612,156,155,.398,145],[.805,...lower],finish],
   spear:[begin,[.14,86,163,-.6,214,56,.014,58],
-    [.289,-53,161,-.222,238,54,-.122,97],[.368,-44,149,-.135,235,51,-.061,89],
+    [.289,-53,161,-.222,238,54,-.122,97],chamber.spear,
     [.435,119,104,-.076,206,56,.112,78],[.50,...thrust],
     [.511,...thrust],[.598,295,61,.049,218,62,.29,105],
     [.746,99,143,-.247,197,78,.083,72],finish],
@@ -270,7 +278,11 @@ function bodyMotion(b,role){
     if(weapon)return ['spear','ice_spear','halberd','sky_halberd'].includes(weapon)?'spear':'sword'
     return b.variant===1?'spear':'sword'
   }
-  if(b.family==='harvest')return b.mode==='mine'?'hammer':'gather'
+  if(b.family==='harvest')return b.mode==='mine'?'hammer':b.mode==='retrieve'?'reach':'gather'
+  if(b.family==='build'&&b.intent==='plant'||b.family==='gift'&&b.mode==='ground')return 'gather'
+  if(b.family==='forge'&&b.mode==='ready')return 'pages'
+  if(b.family==='use'&&b.mode==='auto'&&b.intent)return b.intent==='withdraw'?'circulate':'inspect'
+  if(b.studyForm==='energy')return 'circulate'
   if(b.family==='smoke')return b.mode==='burst'?'recoil':'arrest'
   if(b.family==='build')return ['plot','access','manage','stele'].includes(b.mode)?'engrave':'hammer'
   if(b.family==='forge')return b.mode==='forge'?'hammer':b.mode==='refine'?'separate':['copy','talisman'].includes(b.mode)?'engrave':b.mode==='brew'?'brew':'gather'
@@ -307,8 +319,7 @@ const missed=Object.fromEntries(['sword','heavy','spear'].map(k=>[k,
 const brace=battleForms.guard.filter(row=>row[0]!==.61)
 function battlePose(b,role,action,u){
   if(action==='sword'||action==='spear'){
-    const heavy=['axe','warhammer'].includes(b.grip?.key||b.weapon?.key)
-    const k=heavy?'heavy':action
+    const k=weaponForm(b,action)
     if(!b.hit){
       // Keep a sliver of negative space between the tip and the other
       // fighter's weapon. An unconfirmed strike should never read as a bind.
@@ -354,7 +365,12 @@ export function pose(beat,u,role='actor',clock=0,travel=0){
   const combat=beat.family==='battle'
   const keys=forms[action]
   const seated=action==='lotus'
-  const clockPose=seated?beat.mode==='stop'?.64+.36*u:.67*u:u
+  // A failed attempt shifts the knees, then releases the hands. Neither
+  // ankle crosses. A continuing occupation already has its own seated pose.
+  const interrupted=seated&&!beat.occupation&&(beat.failed||beat.rejected||beat.pending)
+  const clockPose=!seated?u:interrupted?
+    (beat.rejected||beat.mode==='stop'?.091:.191)*env(u,.048,.398,.472,.864):
+    beat.mode==='stop'?.64+.36*u:.67*u
   const joints=combat?battlePose(beat,role,action,u):keys?lerp(keys,clockPose):action==='arrest'?arrest:ready
   let [ax,ay,angle,bx,by,lean,crouch,front=146,rear=-142]=joints
   // Keep an idle blade below an incoming shot. A raised weapon on that
@@ -392,6 +408,7 @@ export function pose(beat,u,role='actor',clock=0,travel=0){
     crouch+=22*Math.abs(step);ax-=137*step;bx+=143*step
   }
   const cross=sitting?env(clockPose,.21,.53,.77,1):0
+  if(interrupted){front=idle[7];rear=idle[8]}
   if(sitting){front-=184*cross;rear+=184*cross;fLift+=93*cross;rLift+=79*cross}
   const swing=action==='sword'||action==='spear'
   const load=swing?env(u,.068,.259,.326,.451):action==='cast'?env(u,.043,.218,combat?.239:.313,combat?.37:.457):0
@@ -429,5 +446,6 @@ export function pose(beat,u,role='actor',clock=0,travel=0){
     action==='separate'?.198*stance-.257*env(u,.226,.438,.544,.719):0
   const head=-.64*lean+.143*load-.18*pain+gaze+(action==='drink'?-.23*stance:action==='gather'||action==='pages'?+.1*stance:action==='rise'?-.17*stance:action==='brew'?.17*stance+.109*env(u,.804,.891,.936,1):0)
   const pour=action==='brew'?env(u,.102,.23,.95,1):0
-  return {action,lean,angle,hip,shoulders,neck,near,far,lf,tr,fLift,rLift,cross,wind,head,sway,clock,stance,step,combat,load,pain,pour}
+  const loaded=swing&&combat&&beat.hit?chamber[weaponForm(beat,action)]:null
+  return {action,lean,angle,hip,shoulders,neck,near,far,lf,tr,fLift,rLift,cross,wind,head,sway,clock,stance,step,combat,loaded,load,pain,pour}
 }

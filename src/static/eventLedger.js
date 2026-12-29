@@ -1,7 +1,7 @@
 // A world snapshot, a stream frame and an action receipt can arrive in
 // any order. Keep one history row, but only an actual live frame can
 // mark it played. All IDs live inside a single view and world epoch.
-import {inProgress} from './settlement.js'
+import {inProgress,workIntent} from './settlement.js'
 
 const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x)
 const id=x=>typeof x==='string'&&x||Number.isSafeInteger(x)&&String(x)||''
@@ -67,6 +67,32 @@ export function inExchange(e,self,r=receiptRound(e)){
     (Array.isArray(a.targets)?a.targets:[a.targets]).some(k=>who(k)===self)||
     records(a.hits).some(h=>target(h)===self||
       object(h.intercepted)&&Object.hasOwn(h.intercepted,self)&&Number.isFinite(h.intercepted[self])))
+}
+// Use one participation test across the activity ribbon, the journal,
+// its personal reel and the playable character's recap. A roster is not
+// evidence of fighting. Never expand an address from a redacted envelope.
+export function involves(e,self){
+  if(!self||!e)return false
+  if(e.target_id===self)return true
+  if(e.anonymous)return false
+  if(e.actor_id===self||inExchange(e,self))return true
+  if(e.source==='chronicle'||!(/^trade(?:_|$)/.test(e.kind)||e.path==='trade'))return false
+  // Membership in a contract, an inventory entry or a quote cannot make
+  // someone a trading party. Keep receipts tied to the original proposal.
+  const r=e.result?.data||e.result
+  const order=id(e.body?.trade_id)||id(r?.trade_id)||id(r?.trade?.id)
+  if(order&&(e.parties?.party_a===self||e.parties?.party_b===self))return true
+  for(const root of [r,e.ref]){
+    if(!object(root))continue
+    const info={...root,...root.result,...root.receipt},t=info.trade
+    const request=id(info.trade_id)||id(t?.trade_id)||id(t?.id)
+    if(order&&request&&order!==request)continue
+    for(const side of [info,t])if(object(side)){
+      if([side.party_a,side.party_b,side.from_id,side.to_id].includes(self))return true
+      if((e.body?.soul||t?.soul||info.soul)&&side.carrier_id===self)return true
+    }
+  }
+  return false
 }
 function keys(e){
   const aliases=['event/'+id(e.id)],d=e.result?.data||e.result||{}
@@ -248,7 +274,46 @@ function sharedRound(e,r){
   }
   return out
 }
-function combine(a,b){
+function tradeState(e){
+  if(!/^trade(?:_|$)/.test(e?.kind))return
+  const root=e.result||{},data={...e.ref,...(root.data||root)}
+  const r={...data,...data.result,...data.receipt},t=r.trade||{}
+  const request=workIntent('trade',e.body||{},r,e.kind)
+  const status=r.status||t.status
+  const failed=!!(request.denied||[e,root,r].some(x=>x.ok===false||x.failed||x.rejected||x.success===false||x.succeeded===false)||
+    /^(?:trade_)?(?:failed|declined|cancelled|canceled|expired|rejected)$/.test(status||e.kind))
+  const waiting=!failed&&(e.pending||root.pending||data.pending||r.pending||t.pending||
+    [r.status,t.status].some(x=>x==='pending'||x==='open'))
+  const positive=r.settled!==false&&t.settled!==false
+  const settled=positive&&(request.settled||r.settled===true||
+    t.settled===true||r.delivered===true||r.transferred===true||['settled','completed'].includes(status)||
+    ['trade_completed','trade_settled'].includes(e.kind))
+  const delivered=positive&&!waiting&&(r.received===true||r.given===true||
+    [r.gained_qty,r.item?.gained_qty].some(n=>Number.isFinite(n)&&n>0))
+  return {e,r,intent:request.intent,failed,waiting,delivered,final:!waiting&&(failed||settled),
+    trade:id(e.body?.trade_id||r.trade_id||t.id||t.trade_id),event:id(r.receipt_event_id)||id(e.id)}
+}
+function differentTrade(a,b){
+  return a&&b&&(a.event!==b.event||a.trade&&b.trade&&a.trade!==b.trade||
+    a.intent&&(b.intent&&a.intent!==b.intent||b.r[a.intent]===false||b.r.trade?.[a.intent]===false))
+}
+// Replace the provisional payload, retaining only its references. A quoted
+// stack or an old nested open flag cannot become part of the final receipt.
+function finishTrade(out,a,b){
+  if(!a?.waiting||!b||a.e.anonymous||b.e.anonymous)return
+  if(!b.final&&(a.intent||!b.delivered))return
+  const notice=b.e
+  out.kind=notice.kind
+  out.pending=false
+  out.failed=b.failed
+  out.ref=notice.ref
+  const receipt={...(notice.result?.data||notice.result)}
+  for(const key of ['receipt_event_id','trade_id','party_a','party_b','vessel_id'])
+    if(a.r[key]!=null&&b.r[key]==null)receipt[key]=a.r[key]
+  out.result=object(a.e.result?.data)?{data:receipt}:receipt
+  return true
+}
+function combine(a,b,linked){
   if(!a)return b
   const [best,other]=score(b)>score(a)?[b,a]:[a,b]
   const r=receiptRound(best),s=receiptRound(other)
@@ -257,6 +322,14 @@ function combine(a,b){
   if(!shared){
     if(a.result&&b.result)out.result=receiptFields(best.result,other.result)
     if(a.ref&&b.ref)out.ref=receiptFields(best.ref,other.ref)
+    if(!r&&!s&&/^trade(?:_|$)/.test(best.kind)){
+      const x=tradeState(best),y=tradeState(other),link=tradeState(linked)
+      // Conflicting updates must not donate even a single receipt field.
+      if(differentTrade(link,y))return best
+      if(differentTrade(link,x))return other
+      if(differentTrade(x,y))return best
+      if(!finishTrade(out,x,y))finishTrade(out,y,x)
+    }
   }
   if(s&&(r||shared)){
     const merged=mergeReports(r||{},shared?sharedRound(other,s):s)
@@ -274,6 +347,11 @@ function materialize(state){
     summary:world.summary||local.summary,actor_id:world.actor_id||local.actor_id,
     target_id:world.target_id||local.target_id}
   const r=receiptRound(local),s=receiptRound(world)
+  if(!r&&!s&&!world.anonymous){
+    const a=tradeState(local),b=tradeState(world)
+    if(a?.waiting&&!b||differentTrade(a,b))return local
+    finishTrade(out,a,b)
+  }
   if(r&&s&&!world.anonymous){
     // A public stream can fill in the shared actions, but a rival's
     // private awards and free-standing victory flag aren't ours.
@@ -308,7 +386,15 @@ export function encounterEvidence(e){
 export function workEvidence(e){
   if(!/^(take|harvest|collect|make|forge|craft|brew|alchemy|train|breakthrough|meditation|tribulation|build|building|construction|trade|contract|join|give|gift|face|manual|use)(?:_|$)/.test(e.kind))return 0
   const data=e.result?.data||e.result
-  let evidence=0
+  // Proposed terms cannot outrank a shorter settlement in the live queue.
+  const trade=tradeState(e)
+  if(trade?.waiting)return 0
+  let evidence=Number(!!trade?.final)
+  if(trade){
+    const {r}=trade
+    evidence+=Number(r.received===true)+Number(r.delivered===true)+Number(Number.isFinite(r.stones))+
+      Number(!!id(r.from_id))+Number(!!id(r.to_id))
+  }
   for(const d of [e.ref,data]){
     if(!object(d))continue
     let info=0
@@ -378,7 +464,7 @@ export class EventLedger {
       }
       for(const k of aliases){state.aliases.add(k);this.index.set(k,state)}
       const field=score(e)>1?'local':'world'
-      const merged=combine(state[field],e)
+      const merged=combine(state[field],e,field==='world'?state.local:undefined)
       if(hits.size>1||!state.row||JSON.stringify(merged)!==JSON.stringify(state[field])){
         state[field]=merged;state.row=materialize(state);changed=true
       }

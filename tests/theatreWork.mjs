@@ -1,3 +1,4 @@
+import {involves} from '../src/static/eventLedger.js'
 // Run the actual snapshot listener, pose solver and painters on fictional
 // requests. No browser, filesystem writes, profile, service or network.
 import test from 'node:test'
@@ -11,7 +12,7 @@ import {dancerPosition,prepareHands,actorScale} from '../src/static/theatreDance
 import {workContact,paintGround,paintAction} from '../src/static/theatreRites.js'
 import {occupation,Activity} from '../src/static/theatreRest.js'
 import {lightOf} from '../src/static/theatreLight.js'
-import {harvestStacks,inProgress,unsuccessful as isFailure,workFacts} from '../src/static/settlement.js'
+import {harvestStacks,inProgress,unsuccessful as isFailure,workFacts,workIntent,workLots,lotTitle} from '../src/static/settlement.js'
 import {newHarvest} from '../src/static/traces.js'
 
 const self='reader',me={id:self},zone={id:'square',name:'坊市'}
@@ -37,7 +38,7 @@ function observer(start){
   function events(rows){for(const e of rows){seen.push(e);S.events.unshift(e)}listeners.history()}
   witness.runInNewContext({S,on,events,emit:noop,btn:node,h:node,setInterval:noop,plain:String,limit:s=>s,
     document:{hidden:false,addEventListener:noop},pilot:{current:noop},stockChanges:()=>[],
-    newHarvest,harvestStacks,isFailure,inProgress,workFacts,receiptRound:noop,eventRound:noop,inExchange:noop})
+    newHarvest,harvestStacks,isFailure,inProgress,workFacts,workIntent,workLots,lotTitle,receiptRound:noop,eventRound:noop,involves})
   return {seen,
     receipt:(path,body,data)=>listeners.receipt({id:self,path,body,data}),
     snapshot(d){const previous=S.d;S.d=d;listeners.me({previous,before:me})}}

@@ -8,6 +8,7 @@ const guards=new Set(['guard','defend'])
 const drains=new Set(['siphon','seize'])
 const traps=new Set(['trap','array'])
 export const offensive=b=>attacks.has(b.mode)&&!b.aim&&!b.timeout&&!b.rejected&&(!b.pending||b.hit===true)
+export const useResolved=b=>b.confirmed===true&&!b.failed&&!b.rejected&&!b.pending&&!b.aim
 const distance=(a,b)=>hypot(b.x-a.x,b.y-a.y)
 const far=b=>b.range==='far'||drains.has(b.mode)||b.grip?.key==='bow'||b.weapon?.key==='bow'
 const steel=palette('metal')
@@ -339,6 +340,7 @@ function dust(c,q,h,t,sign){
 export function battleGround(c,f){
   const {actor:a,target:t,h,u,beat:b,light:l,sign}=f
   if(traps.has(b.mode)){
+    if(b.pending)return
     const q=t||a
     const strength=env(u,.081,.288,.582,.781)*(b.failed?.47:1)
     seal(c,q,h*(.29-.067*phase(u,.24,.496)),u*.52,l,strength*.69)
@@ -384,7 +386,7 @@ export function battleStrike(c,f){
     const k=env(u,.057,.246,.514,.689)
     haze(c,hand,h*size,h*size,l[1],k*.59)
     if(!drawObject(c,b.item,hand,h*size,-sign*.61*lift,k))shine(c,hand,h*.041,l[2],k*.87)
-    if(!b.failed){
+    if(useResolved(b)){
       const at=a.cameraHand?hand:a.chest
       haze(c,at,.143*h,.19*h,l[1],power*.58)
       for(let i=0;i<3;i++){

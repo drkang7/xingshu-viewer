@@ -1,14 +1,14 @@
-import {unsuccessful as isFailure,inProgress,workFacts,harvestStacks} from './settlement.js'
+import {unsuccessful as isFailure,inProgress,workFacts,harvestStacks,workIntent,workLots,lotTitle} from './settlement.js'
 // A receipt, a public event and an observed change are different evidence.
 // No elapsed-time guesses about success, rewards, health or another actor's intent.
 import {S,h,btn,on,emit,identity,limit,where,plain,parseTime,stamp,toast,icon} from './core.js'
 import {stockChanges,newHarvest} from './traces.js'
 import {pilot} from './pilot.js'
 import {events} from './data.js'
-import {eventRound,receiptRound,inExchange} from './eventLedger.js'
+import {eventRound,receiptRound,involves} from './eventLedger.js'
 const labels={move:'赶路',look:'察看',train:'修行',fight:'斗法',take:'采集',make:'造物',trade:'面交',contract:'契约',build:'营建',use:'用物',give:'赠礼',say:'传音',join:'宗门',study:'研习',temper:'淬体',equip:'穿戴',unequip:'卸下',impart:'传法',test_root:'测灵根',forget:'散功',create_manual:'创法',meditate:'打坐',stop:'收功',breakthrough:'冲关',reincarnate:'转世',brew:'炼丹',alchemy:'炼丹',forge:'炼器',forging:'炼器',refine:'精炼',breed:'育种',talisman:'制符',inscribe:'落纹',copy:'抄录',soul:'寄魂',heal:'疗伤',array:'布阵',refuel:'续阵',eat:'服用',trap:'机关',guard:'护卫',defend:'守御',hunt:'猎妖',tame:'驯服',spar:'切磋',rob:'劫掠',kill:'死斗',seize:'夺舍',siphon:'噬血',sacrifice:'献祭',npc_sell:'出售',npc_buy:'买入',accept:'接取',settle:'结算',auction:'拍卖',bid:'出价',room:'同区发言',org:'宗门传音',board:'布告',dm:'私信',anonymous_dm:'无名私信',anonymous_board:'无名布告'}
 const localJournal=false
-const who=e=>!!S.me.id&&(e.actor_id===S.me.id||e.target_id===S.me.id||inExchange(e,S.me.id))
+const who=e=>involves(e,S.me.id)
 const title=k=>Object.hasOwn(labels,k)?labels[k]:''
 const safeTitle=v=>plain(v?.name||v?.display_name||v?.item_key||v?.key||'')
 const rows=v=>Array.isArray(v)?v:[]
@@ -18,7 +18,7 @@ const stampCN=n=>new Date(n+28800000).toISOString().slice(0,19).replace('T',' ')
 let counter=0,latest=[],lastPoll=0
 export function sourceName(e){
   const v={action:'本人回执',observation:'快照变化',journal:'本地回执',practice:'演练回执',chronicle:'天道纪事'}
-  return (Object.hasOwn(v,e.source)?v[e.source]:'天道事件')+(e.failed?' · 未成':e.pending?' · 待结算':'')+(!e.source?' · #'+e.id:'')
+  return (Object.hasOwn(v,e.source)?v[e.source]:'天道事件')+(e.failed?' · 未成':e.pending?' · '+(e.waitLabel||'待结算'):'')+(!e.source?' · #'+e.id:'')
 }
 export function journalTitle(e){return e.title||title(e.body?.mode)||title(e.body?.action)||title(e.path)||''}
 function publish(ev,live=true){
@@ -51,7 +51,7 @@ function gatheringPlace(job,previous){
   const resource=job.resource||pool?.resource||old?.resource
   return {...job,pool_id:id,...name&&{pool_name:name},...resource&&{resource}}
 }
-function describe(path,body,data,failed){
+function describe(path,body,data,failed,request={},origin){
   if(path==='take'&&!inProgress(data)&&!data.picked&&!data.vault_id&&
     (data.stock_left!=null||data.stones_minted!=null||data.plain_item||data.interrupted||data.busted||data.empty||
       data.action==='harvest'&&(data.item&&!data.work_sec||data.item?.gained_qty!=null||data.failed))){
@@ -62,17 +62,22 @@ function describe(path,body,data,failed){
   const exit=path==='move'&&dest==='out',enter=path==='move'&&!exit&&(String(dest||'').startsWith('pl_')||!!data.inside&&!data.via_portal)
   const mode=method(body,path)
   const study=path==='train'&&body.action==='study'&&!body.manual_id&&!data.manual_id&&!data.manual_name&&!data.manual
-  const name=exit?'离开':enter?'入室':study?(Object.values(body.mats||{}).some(n=>n>0)?'观物参悟':'观天地'):title(mode)||title(path)||'行令'
-  const item=rows(S.d.bag).find(x=>x.id===body.item_id)
-  const target=body.target_id||body.to||body.pool_id
+  const name=request.label||(exit?'离开':enter?'入室':study?(Object.values(body.mats||{}).some(n=>n>0)?'观物参悟':'观天地'):title(mode)||title(path)||'行令')
+  const item=rows(S.d.bag).find(x=>x.id===(body.base||body.item_id))
+  const host=path==='use'&&body.mode==='inscribe'&&body.host_id
+  const marked=host&&(host==='self'?'自身':safeTitle(rows(S.d.bag).find(x=>x.id===host)||rows(S.d.here?.pools).find(x=>x.id===host)))
+  const target=body.target_id||body.to||body.pool_id||body.partner_id||body.allow_add||body.allow_remove
   const noun=path==='move'?(exit?data.room_name||'场所':data.room_name||S.world.zones?.[dest]?.name||roomName(dest)||data.zone_name):
     path==='say'?'':path==='train'&&data.manual_name?data.manual_name:
-    safeTitle(data.item)||safeTitle(item)||safeTitle(rows(S.d.here?.pools).find(p=>p.id===target))||S.names.get(target)
+    path==='build'&&body.kind==='manage'?roomName(body.name):
+    marked||safeTitle(data.item)||safeTitle(item)||safeTitle(origin)||safeTitle(rows(S.d.here?.pools).find(p=>p.id===target))||S.names.get(target)
   const note=path==='say'?'':data.note||data.summary||data.reason||data.message
   const extra=workFacts(path,data).map(([k,v])=>k+' '+v)
-  const facts=[name,noun&&limit(noun,25),failed?'未成':inProgress(data)?'已受理，待结算':data.won===true?'胜出':data.succeeded===true?'成功':'',
-    typeof note==='string'?limit(note,90):'',Number.isFinite(data.qty)&&!(path==='take'&&(failed||inProgress(data)))?'×'+data.qty:'',...extra].filter(Boolean)
-  return {title:name,summary:facts.join(' · ')}
+  const active=path==='make'&&workLots(data.forming).find(x=>x.remaining!==0)
+  const wait=request.pending?(request.offer?'待签收':'待交割'):active?lotTitle(active.role):inProgress(data)?'已受理，待结算':''
+  const facts=[name,noun&&limit(noun,25),failed?'未成':wait||(data.won===true?'胜出':data.succeeded===true?'成功':''),
+    typeof note==='string'?limit(note,90):'',Number.isFinite(data.qty)&&!wait&&!failed?'×'+data.qty:'',...extra].filter(Boolean)
+  return {title:name,summary:facts.join(' · '),...!failed&&wait&&(request.pending||active)&&{waitLabel:wait}}
 }
 // Keep the scene at the instant of the receipt. A later trip should not move a saved performance.
 function setting(data={},path='',body={},failed=false){
@@ -93,11 +98,44 @@ function setting(data={},path='',body={},failed=false){
     (inside&&S.d.zone?.inside===inside&&S.d.zone.inside_kind)||
     rows(S.world.places).find(p=>p.id===inside)?.kind||rows(S.d.here?.places).find(p=>p.id===inside)?.kind||'',sky_phase:S.phase}
 }
-on('receipt',({id,path,body={},data={},failed,demo})=>{
+// Keep just the pictured objects, not a copy of the inventory, property,
+// person or trade. A later replay may run after these objects have moved.
+function pictureProps(path,b){
+  if(!['give','trade','build','make','use','train'].includes(path))return []
+  const refs=[b.item_id,b.base,b.root_id,b.host_id,rows(b.my_items)[0]?.item_id,
+    ...Object.keys(b.mats||{}).filter(k=>k.startsWith('@')).map(k=>k.slice(1))]
+  if(path==='build'&&b.kind==='manage')refs.push(b.name,b.link_id)
+  const here=S.d.here,props=[]
+  for(const key of new Set(refs)){
+    if(!key||['self','stones','off'].includes(key))continue
+    const bag=rows(S.d.bag).find(x=>x.id===key)
+    const array=rows(here?.arrays).find(x=>(x.id||x.item_id)===key)
+    const value=bag||array||rows(here?.pools).find(x=>x.id===key)||
+      rows(here?.places).find(x=>x.id===key)||rows(S.world.places).find(x=>x.id===key)
+    if(value)props.push({id:key,name:limit(safeTitle(value),50),key:value.key||value.item_key,
+      type:value.type,kind:value.kind,...bag&&{inBag:true},...array&&{array:true}})
+  }
+  return props
+}
+// An acceptance order can contain only the proposal ID and the modality.
+// Preserve the two participants while that exact proposal is still visible.
+// Its *old* status must not turn a later settlement back into an invitation.
+function tradeParties(b){
+  if(b.action!=='accept'||!b.trade_id||!(b.soul||b.heal||b.inscribe))return
+  const pending=S.d.pending
+  const t=[...rows(pending?.trades),...rows(pending)].find(t=>(t?.id||t?.trade_id)===b.trade_id)
+  if(!t||t.stale||['soul','heal','inscribe'].some(k=>!!t[k]!==!!b[k]))return
+  const party_a=t.party_a||t.from_id||t.from,party_b=t.party_b||t.to_id||t.to
+  if(party_b!==S.me.id||!party_a||typeof party_a!=='string')return
+  return {party_a,party_b,...b.soul&&typeof t.vessel_id==='string'&&{vessel_id:t.vessel_id}}
+}
+on('receipt',({id,path,body={},data={},failed,demo,origin})=>{
   if(id!==S.me.id||!S.playing||body.preview||!path||path.startsWith('account/')||path==='messages/read')return
   const t=Date.now(),mode=method(body,path)
   const rejected=!!failed
-  failed=rejected||isFailure(data)||path==='take'&&!!data.empty
+  if(path!=='take'||!origin?.id||origin.id!==body.target_id||!['ground','array','vault','pool','place'].includes(origin.kind))origin=undefined
+  const request=workIntent(path,body,data,path,origin)
+  failed=!!(rejected||request.denied||isFailure(request.pending?{...data,pending:true}:data)||path==='take'&&data.empty)
   // Never copy message content, recipient lists or private notes into a public event view.
   const talk=path==='say'
   // Keep the old doorway on exit. The detail snapshot afterwards only
@@ -113,9 +151,12 @@ on('receipt',({id,path,body={},data={},failed,demo})=>{
     const name=safeTitle(data.manual)||safeTitle(book)
     if(name)data={...data,manual_name:name}
   }
+  const workProps=pictureProps(path,body)
+  const parties=path==='trade'&&tradeParties(body)
   const event={id:'receipt-'+t+'-'+(++counter),at:stampCN(t),observed:t,actor_id:id,...setting(data,path,body,failed),
-    kind:path+(mode&&mode!==path?'_'+mode:''),source:demo?'practice':'action',failed,pending:inProgress(data),
-    path,body:talk?{channel:body.channel}:body,rejected,result:talk?{}:data,...describe(path,body,data,failed)}
+    kind:path+(mode&&mode!==path?'_'+mode:''),source:demo?'practice':'action',failed,pending:!failed&&!!(request.pending||inProgress(data)),
+    ...origin&&{origin},...workProps.length&&{workProps},...parties&&{parties},
+    path,body:talk?{channel:body.channel}:body,rejected,result:talk?{}:data,...describe(path,body,data,failed,request,origin)}
   if(!talk&&body.target_id&&!String(body.target_id).includes(','))event.target_id=body.target_id
   if(!talk&&receiptRound(event)&&S.d.combat?.id)event.combat_id=S.d.combat.id
   if(talk&&data.message_id)event.ref={message_id:data.message_id}
@@ -150,6 +191,20 @@ function observeHarvest(previous,last){
   const {kind,title,summary}=harvestNews(last)
   observe(kind,title,'take','harvest',summary,gatheringPlace(last,previous),!document.hidden)
 }
+function observeReady(previous,current){
+  if(!previous||!current)return
+  const prior=workLots(previous)
+  for(const lot of workLots(current)){
+    if(!lot.id||lot.remaining!==0)continue
+    const same=other=>other?.id===lot.id&&other.role===lot.role&&
+      (!other.item_key||!lot.item_key||other.item_key===lot.item_key)&&
+      (other.ready_at==null||lot.ready_at==null||other.ready_at===lot.ready_at)
+    if(!prior.some(x=>same(x)&&x.remaining>0))continue
+    if(lot.ready_at!=null&&latest.some(e=>e.kind==='make_ready'&&e.actor_id===S.me.id&&same(e.result?.lot)))continue
+    const title=lotTitle(lot.role,true),piece=rows(S.d.bag).find(x=>x.id===lot.id)
+    observe('make_ready',title,'make','ready',[title,safeTitle(piece)].filter(Boolean).join(' · '),{lot},!document.hidden)
+  }
+}
 function detailChange(previous,before){
   const old=previous?.me_detail||{},now=S.self||{},d=S.d
   if(!before?.id||!S.initial||before.id!==S.me.id)return
@@ -162,6 +217,7 @@ function detailChange(previous,before){
     events([row],false);emit('delta',row)
   }
   observeHarvest(previous,d.last_harvest)
+  observeReady(previous?.forming,d.forming)
   if(document.hidden)return
   const covered=(path,act)=>latest.some(e=>['practice','action'].includes(e.source)&&
     !e.failed&&!e.pending&&e.path===path&&Date.now()-at(e)<4200&&(!act||(e.body?.action||e.body?.mode)===act))
@@ -261,6 +317,10 @@ function render(){
   if(m.bn)return pack('境','已至瓶颈','查看我的历程','pending')
   if(m.cult)return pack('静','正在打坐',[m.rate_h?('每时 '+m.rate_h):'',S.d.zone?.name].filter(Boolean).join(' · ')||'修行中')
   if(m.guarding)return pack('护','护卫中',limit(identity(m.guarding),15))
+  const lots=workLots(S.d.forming)
+  const piece=lots.find(x=>x.remaining===0)||lots[0]
+  if(piece)return pack('制',lotTitle(piece.role,piece.remaining===0),
+    [piece.remaining===0?'可取回':timeleft(piece.remaining),lots.length>1?lots.length+' 件':''].filter(Boolean).join(' · '),'pending')
   if(latestRow&&earlier&&age>=0&&age<86400e3)return pack('迹',limit(latestRow.summary||latestRow.kind,19),interval(age)+' · '+sourceName(latestRow),'history',latestRow.summary)
   rail.hidden=true
 }

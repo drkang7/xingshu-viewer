@@ -1,11 +1,11 @@
 // Scrubbing a reconstruction never moves the live camera or resubmits a game action.
-import {S,h,btn,icon,on,emit,stamp,where,toast,limit,clamp} from './core.js'
-import {receiptRound,inExchange} from './eventLedger.js'
+import {S,compatible,h,btn,icon,on,emit,stamp,where,toast,limit,clamp} from './core.js'
+import {receiptRound,inExchange,involves} from './eventLedger.js'
 import {ReviewNotes} from './theatreReview.js'
 import {takeMovie} from './scene.js'
 import * as audio from './audio.js'
 import {sourceName,journalTitle} from './witness.js'
-import {sevenScenes,takeSample} from './showcase.js'
+import {sevenScenes,craftScenes,takeSample} from './showcase.js'
 import {paceOptions} from './lensSettings.js'
 
 const glass=h('dialog','memory-film film-view')
@@ -83,7 +83,7 @@ const notes=new ReviewNotes(glass,rail,bar,t=>{
 })
 progress.title='拖动时间轴，或点上方菱标定格动作。方向键上下可逐招查看。'
 progress.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight')
-const c=theater.getContext('2d',{alpha:false})
+const c=theater.getContext('2d',{alpha:false,willReadFrequently:compatible||undefined})
 const framing={floorRatio:0}
 let job=0,scene,buffer,raf,index,speed=1,origin=0,cursor=0,queue=[],running=false,silence,cycle
 let rendering,shelf,renderJob,unfocused=false,sample=false,wantsFirst=false
@@ -167,7 +167,7 @@ async function refit(){
     }
     applyCamera(take)
     next.width=frame.width;next.height=frame.height
-    take.draw(next.getContext('2d',{alpha:false}),cursor,{floorRatio:floorRatio(next)})
+    take.draw(next.getContext('2d',{alpha:false,willReadFrequently:compatible||undefined}),cursor,{floorRatio:floorRatio(next)})
   }catch{
     // A failed image decode must not interrupt a working replay.
     take?.dispose()
@@ -299,7 +299,7 @@ async function show(n){
   if(sample){
     title.textContent=count+e.title
     meta.textContent='离线示例 · '+e.place
-    detail.textContent=n===0?'点画面暂停，点 ◇ 定格':n+1===queue.length?'想亲自出招？退出后试试三回合斗法演练。':''
+    detail.textContent=e.lesson||(n===0?'点画面暂停，点 ◇ 定格':n+1===queue.length?'想亲自出招？退出后试试三回合斗法演练。':'')
   }else{
     const name=journalTitle(e),summary=typeof e.summary==='string'?e.summary.trim():''
     const fight=receiptRound(e)
@@ -370,7 +370,7 @@ function start(list,offline=false,source){
   glass.focus({preventScroll:true})
   show(0)
 }
-on('showcase',()=>start(sevenScenes(),true))
+on('showcase',series=>start(series==='craft'?craftScenes():sevenScenes(),true))
 on('roundReview',list=>start(list))
 theater.addEventListener('click',()=>{if(!toggle.disabled)toggle.click()})
 progress.addEventListener('input',()=>{pause();draw(+progress.value)})
@@ -475,21 +475,23 @@ on('battleData',({events,live})=>{
 on('event',threat)
 on('eventDetail',threat)
 export function reviewTools(){
-  const mine=btn('chip','连看最近六幕亲历',()=>start(selected.filter(e=>S.me.id&&(e.actor_id===S.me.id||e.target_id===S.me.id)).slice(0,6).reverse(),false,mine),'亲历连看')
+  const personal=e=>involves(e,S.me.id)
+  const mine=btn('chip','连看最近六幕亲历',()=>start(selected.filter(personal).slice(0,6).reverse(),false,mine),'亲历连看')
   const recent=btn('chip','按发生顺序连看当前筛选下的最近六幕',()=>start(selected.slice(0,6).reverse(),false,recent),'连看最近六幕')
   const demo=btn('chip','观摩七幕 · 离线演练',()=>start(sevenScenes(),true,demo),'观摩七幕')
-  for(const b of [mine,recent,demo])origins.set(b,b.getAttribute('aria-label'))
+  const craft=btn('chip','百艺演练 · 离线演练',()=>start(craftScenes(),true,craft),'百艺演练')
+  const studio=h('div','film-studies',h('span','','离线演练'),demo,craft)
+  for(const b of [mine,recent,demo,craft])origins.set(b,b.getAttribute('aria-label'))
   const pace=paceOptions('现场节奏')
   pace.classList.add('film-pace')
   const hint=h('small','film-hint')
   const keys=matchMedia('(pointer:coarse)').matches?'轻触暂停，点 ◇ 定格。':'空格暂停，↑↓ 逐招，←→ 逐帧。'
   let selected=[]
-  return {bar:h('div','memory-tools',mine,demo,recent,hint,pace),update(list){
+  return {bar:h('div','memory-tools',mine,recent,studio,hint,pace),update(list){
     selected=list
-    hint.textContent=(list.length?'点记录右侧「慢看」，':'点「观摩七幕」试演，')+keys
-    recent.disabled=!list.length
-    mine.hidden=!S.me.id||!list.some(e=>e.actor_id===S.me.id||e.target_id===S.me.id)
-    demo.hidden=!mine.hidden
+    hint.textContent=(list.length?'点记录右侧「慢看」，':'选一组演练试试。')+keys
+    recent.disabled=recent.hidden=!list.length
+    mine.hidden=!list.some(personal)
   }}
 }
 export function reviewButton(e){

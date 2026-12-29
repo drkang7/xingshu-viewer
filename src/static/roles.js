@@ -141,7 +141,9 @@ function login(){
 function demo(){
   const preview=action('观摩七幕',()=>{close();if(!dialog.open)emit('showcase')},true)
   preview.title='双剑、白虎、炼丹、锻器、飞焰、破境与赠礼 · V 开关音景'
-  book.append(group(preview,hint('随时暂停看招式，按 V 听音景。无需切号。')),
+  const craft=action('百艺演练',()=>{close();if(!dialog.open)emit('showcase','craft')})
+  craft.title='从引弓到观星 · 选幕、按 F 换视角'
+  book.append(group(preview,craft),hint('无需切号。点画面暂停，点菱形看落点，按 F 换视角、V 开声。'),
     hint('以下为演练角色与示例回执，只在本页生效，无法预测正式服结果。'),...pilot.demo().map(actorRow))
   book.append(group(action('三回合斗法演练',()=>{
     const r=pilot.current()?.demo?pilot.current():pilot.demo()[0]

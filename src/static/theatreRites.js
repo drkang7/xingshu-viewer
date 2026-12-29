@@ -2,6 +2,9 @@
 // Stationary props use the floor as their origin. Carried props use the palms.
 // All timings are sampled from the beat, including debris and held results.
 import {asset} from './core.js'
+import {siteArt} from './theatreEvents.js'
+import {workshopBehind,workshopFront} from './theatreWorkshop.js'
+import {channeling,drawChannel,handling,handleThing} from './theatreFlow.js'
 import {mix,unit,phase,env} from './theatrePoses.js'
 import {itemInfo} from './itemArt.js'
 import {drawMounted} from './theatreDancer.js'
@@ -9,7 +12,7 @@ import {drawObject,drawArt,point,vec,arc,gust,sweep,sparks,haze,ring,linear,line
 const {PI,sin,cos}=Math
 const inks=new Set(['talisman','copy','inscribe','erase','create_manual','stele'])
 const hammer=new Set(['forge'])
-const tools={stele:'props0',portal:'props1',cave:'props2',room:'props2',garden:'props3',hall:'props8',venue:'town3',org:'props8'}
+
 const pt=(x,y)=>({x,y})
 const surface=344
 const blow=[.478,.756]
@@ -45,7 +48,9 @@ function stage(c,f,paint){
     // The first-person hand enters from the right edge. Set the station at
     // reach once, independent of the current swing or the camera aspect.
     const hand=f.sample?.(.49)?.hand||f.actor.hand
-    const low=beat.family==='harvest'&&beat.mode!=='mine'||beat.mode==='breed'||beat.family==='use'&&!paperWork(beat)
+    const low=beat.family==='harvest'&&!['mine','retrieve'].includes(beat.mode)||beat.mode==='breed'||
+      beat.family==='gift'&&beat.mode==='ground'||beat.family==='build'&&beat.intent==='plant'||
+      beat.family==='use'&&!paperWork(beat)&&!channeling(beat)
     h=Math.min(1.43*h,.558*v.span)
     sign=-1
     home=pt(hand.x+(low?.161:.063)*h,Math.min((f.wristFloor||v.floor)-.029*h,hand.y+(low?.138:.415)*h))
@@ -57,7 +62,7 @@ function stage(c,f,paint){
   const hands=p=>{
     if(!p)return
     const hand=local(p.hand),viewer=wrist&&p.hidden
-    return {hand,viewer,other:viewer?hand:local(p.other||p.hand),chest:viewer?hand:local(p.chest),
+    return {id:p.id,hidden:p.hidden,hand,viewer,other:viewer?hand:local(p.other||p.hand),chest:viewer?hand:local(p.chest),
       face:local(p.face),foot:local(p),action:p.p?.action,cross:p.p?.cross}
   }
   c.save()
@@ -71,7 +76,7 @@ function ironThickness(u){
 }
 const documentWork=b=>b.family==='build'&&['plot','manage','access'].includes(b.mode)||
   ['market','sect'].includes(b.family)&&['offer','bid','accept','approve','grant','transfer'].includes(b.mode)
-const paperWork=b=>inks.has(b.mode)||documentWork(b)
+const paperWork=b=>inks.has(b.mode)||documentWork(b)&&b.intent!=='plant'
 const build=b=>b.family==='build'||b.mode==='complete'
 export function workContact(f){
   const {beat:b,h,u,sign,home}=f
@@ -79,7 +84,7 @@ export function workContact(f){
   if(b.mode==='mine')p=mine
   else if(b.family==='forge'&&hammer.has(b.mode))p=pt(mine.x,-surface-ironThickness(u))
   else if(paperWork(b))p=brushPoint(b,u)
-  else if(build(b))p=mine
+  else if(build(b)&&b.intent!=='plant')p=mine
   if(p)return vec(home,sign*h*p.x/1000,h*p.y/1000)
 }
 // Contact sends short chips outwards. Linear time keeps gravity independent
@@ -131,7 +136,7 @@ function plate(c,sheet,box,x,y,k){
   c.drawImage(sheet,left,top,w,h,(left-x)*k,(top-y)*k,w*k,h*k)
 }
 // The billet flattens under both blows, above an unchanging striking face.
-function anvil(c,{u,beat:b}){
+function anvil(c,{u,beat:b},bare=false){
   const broken=b.family==='smoke'
   const k=env(u,.018,.126,.932,.995)
   if(k<=0)return
@@ -149,6 +154,7 @@ function anvil(c,{u,beat:b}){
     shine(c,pt(13,75),19,'#c4f4ff',.79,.21)
   }
   haze(c,pt(0,9),169,57,fine?'#379aff':'#ff5125',heat*.78)
+  if(bare){c.restore();return}
   c.save();c.globalAlpha*=1-finish
   const d=ironThickness(u),r=68+2.37*(46-d)
   const metal=linear(c,0,-d,0,3,fine?['#f4ffff','#70deff','#4081fd','#302c8a']:['#fff7b6','#ffbb41','#f95820','#932920'])
@@ -657,19 +663,23 @@ function writing(c,{beat:b,u}){
 function structure(c,{beat:b,u}){
   const k=env(u,.022,.156,.891,.988)
   if(!k)return
-  const demo=b.mode==='demolish'
-  const key=Object.hasOwn(tools,b.mode)?tools[b.mode]:'props2'
+  const demo=b.mode==='demolish',complete=b.key==='world_complete'
+  // A completion notice has no hammer strokes or construction phase.
+  // A missing site type does not establish that a cave was built.
+  const kind=complete?b.building:b.mode
+  const key=siteArt(demo?b.building:kind)
+  if(complete&&(!key||!finished(b)))return
   const first=phase(u,.477,.574)
   const second=finished(b)?phase(u,.756,.839):0
-  const level=demo?(finished(b)?1-.47*first-.53*second:1):.293*phase(u,.065,.286)+.343*first+.364*second
+  const level=complete?1:demo?(finished(b)?1-.47*first-.53*second:1):.293*phase(u,.065,.286)+.343*first+.364*second
   const size=653,origin=pt(617,-293)
   shadow(c,pt(origin.x,1),864,k)
   c.save()
   const top=-size*level
   c.beginPath();c.rect(origin.x-size*.51,top,size*1.02,-top+39);c.clip()
-  drawArt(c,key,origin,size,size,0,k)
+  if(key)drawArt(c,key,origin,size,size,0,k)
   c.restore()
-  const scaffold=env(u,.062,.216,.757,.847)
+  const scaffold=!complete&&env(u,.062,.216,.757,.847)
   if(scaffold){
     const y=mine.y
     const beams=linear(c,0,y,0,y+20,['#e0b774','#965132','#45241e'])
@@ -724,9 +734,9 @@ function stall(c,{actor:a,target:z,beat:b,u}){
 // One parcel stays on one palm until both characters meet. Offers, refusals
 // and interrupted exchanges must never look like a successful delivery.
 function handover(c,{actor:a,target:z,beat:b,u,calm}){
-  const incoming=['receive','withdraw','npc_buy'].includes(b.mode)
-  const whole=received(b)&&!emptyItem(b.item)&&!['offer','cancel'].includes(b.mode)
-  const stock=b.item||(bank(b)?'stones':b.family==='gift'?'gift':'jade_slip')
+  const incoming=b.tradeRecipient==='actor'||['receive','withdraw','npc_buy'].includes(b.mode)
+  const whole=received(b)&&b.tradeRecipient!==''&&!emptyItem(b.item)&&!['offer','cancel'].includes(b.mode)
+  const stock=b.tradeStones?'stones':b.item||(bank(b)||b.stones>0?'stones':b.family==='gift'?'gift':'jade_slip')
   const coffer=bank(b)&&!z
   const solo=!z&&!counter(b)
   if((coffer||solo)&&incoming&&!whole)return
@@ -756,19 +766,39 @@ function handover(c,{actor:a,target:z,beat:b,u,calm}){
   if(coffer)c.restore()
   if(settle)shine(c,coffer?pt(417,-561):vec(p,37,-21),22,'#fff4be',settle,.31)
 }
+export function careLink(b,a,z,wrist){
+  // Only the two participants in the receipt can exchange light. A hidden
+  // wrist has no real location until the first-person hand has been posed.
+  return (b.mode==='heal'||b.mode==='impart')&&received(b)&&!b.interrupted&&!b.timeout&&
+    a?.id&&z?.id&&a.id!==z.id&&a.id===b.actor&&z.id===b.target&&
+    (!a.hidden&&!z.hidden||!!wrist&&!(a.hidden&&z.hidden))
+}
 function share(c,{u,actor:a,target:z,light:l,beat:b,calm}){
-  const close=a.viewer||z?.viewer
-  const hands=z&&!close?point(a.hand,z.hand,.5):a.hand
-  const k=env(u,.303,.493,.565,.72)
-  const p=point(a.hand,hands,phase(u,.396,.541))
-  haze(c,p,79,69,l[1],k*.71)
-  shine(c,p,31,l[2],k,.09)
-  if(!z||!finished(b))return
-  const accept=calm?.79:env(u,.542,.666,.733,.946)
-  const to=b.mode==='heal'&&!z.viewer?vec(z.chest,-17,93):z.hand
-  haze(c,to,113,123,l[1],accept*.56)
+  if(!careLink(b,a,z,a?.viewer||z?.viewer))return
+  const from=a.hand,to=z.hand
+  const span=Math.hypot(to.x-from.x,to.y-from.y)
+  const lift=Math.min(112,span*.16)
+  const t=calm?1:phase(u,.396,.642)
+  const reach=arc(from,to,t,lift)
+  // Receive in the palm first. Bring the warmth inward only after arrival.
+  const chest=b.mode==='heal'&&!z.viewer?vec(z.chest,-17,93):to
+  const p=point(reach,chest,calm?1:phase(u,.647,.797))
+  const pulse=calm?0:env(u,.299,.451,.623,.745)
+  if(pulse){
+    const fade=1-phase(u,.59,.711)
+    if(span>40&&t>0&&fade>0){
+      const tail=Math.min(.61,486/span)*fade
+      sweep(c,from,to,t,lift,l[1],11,tail,.38*pulse*fade)
+      sweep(c,from,to,t,lift,l[2],4,tail*.78,.75*pulse*fade)
+    }
+    haze(c,p,68,59,l[1],pulse*.61)
+    shine(c,p,26,l[2],pulse*.89,.09)
+  }
+  const accept=calm?.79:env(u,.609,.669,.758,.946)
+  if(!accept)return
+  haze(c,p,113,123,l[1],accept*.56)
   for(let j=0;j<3;j++){
-    const q=vec(to,j*17-31,13*sin(j*17)-phase(u,.57,.918)*69)
+    const q=vec(p,j*17-31,13*sin(j*17)-(calm?38:phase(u,.64,.918)*69))
     dot(c,q,3,9,l[2],accept,.21)
   }
 }
@@ -1039,6 +1069,11 @@ function mat(c,{actor:a,beat:b,u}){
 }
 function breath(c,{actor:a,beat:b,u,light:l}){
   const stop=b.mode==='stop',sitting=stop||b.mode==='meditate'
+  if(sitting&&!b.occupation&&(b.failed||b.rejected)){
+    const flicker=env(u,.052,.148,.191,b.rejected?.27:.414)
+    if(flicker)haze(c,point(a.hand,a.other,.45),66,52,l[1],.16*flicker)
+    return
+  }
   const k=stop?1-phase(u,.161,.762):env(u,.138,.459,.784,.977)
   if(k<=0)return
   const center=sitting?vec(point(a.hand,a.other,.45),-13,-28):vec(a.chest,108,47)
@@ -1182,7 +1217,7 @@ function letter(c,f){
 // calibration and draw the handle behind the real foreground fingers.
 function handTool(c,{actor:a,beat:b,u,calm}){
   const pen=paperWork(b)
-  if(!b.grip||!(pen||hammer.has(b.mode)||b.mode==='mine'||build(b)))return
+  if(!b.grip||b.intent==='plant'||!(pen||hammer.has(b.mode)||b.mode==='mine'||build(b)))return
   const alpha=env(u,.041,.181,.869,.981)
   if(!alpha)return
   const p=pen?brushPoint(b,u):b.family==='forge'?pt(mine.x,-surface-ironThickness(u)):mine
@@ -1196,8 +1231,10 @@ function handTool(c,{actor:a,beat:b,u,calm}){
   drawMounted(c,b.grip,reach)
   c.restore()
 }
+const workshopKit={bench,anvil,impact,brushStroke,ironThickness,plate,finished,product,shape,handTool,leaf,anchor}
 function behind(c,f){
   const {beat:b,target,actor:a}=f
+  if(workshopBehind(c,f,workshopKit)||handling(b)||channeling(b))return
   if(paperWork(b))writing(c,f)
   else if(b.family==='break')lightning(c,f)
   else if(!a.viewer&&b.family==='train'&&['meditate','stop'].includes(b.mode))mat(c,f)
@@ -1214,6 +1251,9 @@ function behind(c,f){
 }
 function inFront(c,f){
   const {beat:b,u,actor:a}=f
+  if(workshopFront(c,f,workshopKit))return
+  if(handling(b))return handleThing(c,f,workshopKit)
+  if(channeling(b))return drawChannel(c,f,workshopKit)
   if(paperWork(b)||a.action==='engrave')return
   if(b.mode==='impart'||b.mode==='heal')share(c,f)
   else if(b.family==='break'||b.family==='soul')ascension(c,f)

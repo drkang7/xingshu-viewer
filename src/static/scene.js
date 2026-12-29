@@ -1,4 +1,4 @@
-import {$,S,btn,icon,pic,src,h,on,emit,hash,clamp,asset,artReady,toast,plain,ugc,limit,COMPANION,look,zone,where,active,local,
+import {$,S,compatible,btn,icon,pic,src,h,on,emit,hash,clamp,asset,artReady,toast,plain,ugc,limit,COMPANION,look,zone,where,active,local,
   here,people,shops,vista,places,pools,inside,shelter,painting,equipped,bond,eventKind,kinds,nights,zones} from './core.js'
 import {vistaSlot} from './vista.js'
 import {Rig} from './rig.js'
@@ -21,8 +21,8 @@ import {occupation,Activity} from './theatreRest.js'
 import {paintGround} from './theatreRites.js'
 const {sin,cos}=Math
 const cam={dx:0,dy:0,tx:0,ty:0,zoom:1,tz:1,wind:0,follow:'',mx:0,my:0}
-const stage=$('scene'),light=$('light'),effects=$('effects'),under=light.getContext('2d'),over=effects.getContext('2d')
-const rig=new Rig($('souls'))
+const stage=$('scene'),light=$('light'),effects=$('effects'),under=light.getContext('2d',{willReadFrequently:compatible||undefined}),over=effects.getContext('2d',{willReadFrequently:compatible||undefined})
+const rig=new Rig($('souls'),{flat:compatible})
 const director=new Theatre()
 const pastime=new Activity()
 const capture=new StageOutput()
@@ -259,8 +259,13 @@ function resize(){
   small=W<720||H>W*1.14;D=Math.min(devicePixelRatio||1,1.8,Math.sqrt(2764800/(W*H)))
   wide=Math.max(W,H*(small?1.09:1.24))
   bgW=Math.max(W,H*16/9)*1.055;bgH=bgW*9/16
+  // Dock changes can dispatch resize without changing either drawing
+  // surface. Reassigning a canvas dimension also discards the painted frame.
+  const x=Math.round(W*D),y=Math.round(H*D)
   for(const c of [under,over]){
-    c.canvas.width=Math.round(W*D);c.canvas.height=Math.round(H*D);c.setTransform(D,0,0,D,0,0)
+    if(c.canvas.width!==x)c.canvas.width=x
+    if(c.canvas.height!==y)c.canvas.height=y
+    c.setTransform(D,0,0,D,0,0)
   }
   rig.resize(W,H,D);layout();moveBackdrop()
 }
@@ -328,9 +333,10 @@ export async function scenery(reset=false){
     }
     lastKey=k;moveBackdrop()
   }
+  // Prewarm even when entering through an existing session or a guest
+  // appearance without the introduction. The image cache deduplicates it.
+  asset('atelier')
   if(!$('intro').hidden){
-    // Let the first workshop action use its real props even on a cold cache.
-    asset('atelier')
     await Promise.all(board.filter(p=>p.main||p.whale).map(p=>artReady(p.art)))
     dressRoom().then(()=>{for(const p of board)if(p.main||p.whale)fitSuit(p.art)})
     $('intro').classList.add('fade')
@@ -644,7 +650,7 @@ function frame(now){
   anim=requestAnimationFrame(frame)
   if(!rendering||S.gallery||S.reviewing||document.hidden||!active()||!W)return
   // Panels obscure much of the stage. Prioritise interaction and keep the sky moving quietly.
-  const browsing=S.panel||!$('mail').hidden
+  const browsing=S.panel||!$('mail').hidden||document.body.classList.contains('clash-reading')
   const frameInterval=browsing||!rig.gl?32:W*H*D*D>1880000?15.7:11.2
   if(now-last<frameInterval)return
   profileFrame(now)

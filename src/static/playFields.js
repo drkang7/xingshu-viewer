@@ -5,7 +5,7 @@ import {
 } from './playRules.js'
 import {
   lines,plans,byId,has,readPlan,optionRows,isMultiple,blurb,shortError,change,preflight,harvest,
-  stage,outcome,fromWorkshop,appendTargets
+  stage,outcome,fromWorkshop,appendTargets,vaultChoice
 } from './playModel.js'
 import {
   action,mini,primary,quiet,ib,chosen,pickRow,input,stack,caption,labeled,hint,copy,wrap,line,fold,
@@ -88,7 +88,9 @@ export function picker(c){
   const selectedIds=()=>batch?Object.keys(p.picked):medium?idsOf(p.picked).map(id=>id.split(':')[0]):idsOf(p.picked)
   const submit=()=>{
     if(f.required&&!selectedIds().length){c.error('请先选择'+f.label+'。');return}
-    p.set(p.picked,p.samples.get(p.picked));c.back()
+    const option=p.samples.get(p.picked)
+    p.set(p.picked,f.kind==='take'?{...option,takeChoice:vaultChoice(p.picked,p.vault,data)}:option)
+    c.back()
   }
   const reset=(changes={})=>{Object.assign(p,{page:0,query:'',scroll:0},changes);c.reload(false)}
   function remember(o){
@@ -372,6 +374,7 @@ export function form(c){
   let manualQuote
   const update=(k,x,o=null,paint=true)=>{
     manualQuote?.replaceChildren()
+    if(path==='take'&&k==='target_id')p.takeChoice=o?.takeChoice
     p.v=change(r,path,p.v,k,x,o)
     if(paint&&c.alive())c.reload(k!==id&&k!=='template')
   }
@@ -448,6 +451,7 @@ export function form(c){
       if(p.sending||next.disabled)return
       try{
         const cmd=preflight(r,path,p.v)
+        if(path==='take'&&p.takeChoice?.id===cmd.body.target_id)cmd.takeChoice=p.takeChoice
         if(path==='say'&&p.v.channel==='room'&&p.from!==stage(r))throw Error('已离开原处，请重新核对传音地点。')
         if(!message||cmd.risk){c.review(cmd);return}
         p.sending=true;next.disabled=true

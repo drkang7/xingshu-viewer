@@ -1,3 +1,4 @@
+import {involves} from './eventLedger.js'
 // One action desk inside the original scene. No account, credential or API key
 // is stored here. Only explicit clicks on a prepared command reach pilot.send.
 import {S,h,icon,pic,emit,on,limit,plain,toast,stamp,where,eventKind,kinds,select} from './core.js'
@@ -157,12 +158,12 @@ function context(r,page,host,foot,alert,signal){
     requirePlayer(a)
     return path==='look'?normalizeScene(data,a.look,params.page):data
   }
-  const send=async(path,body,a=r)=>{
+  const send=async(path,body,a=r,takeChoice)=>{
     requirePlayer(a)
     if(!availablePath(path))throw Error('未开放此操作。')
     if(pending.has(a.key))throw Error('正在等待上一条指令的回执。')
     pending.add(a.key)
-    try{return await pilot.send(a.id,path,body)}
+    try{return await pilot.send(a.id,path,body,takeChoice)}
     finally{pending.delete(a.key)}
   }
   const fresh=async id=>{
@@ -402,7 +403,7 @@ const identityFor=(r,id)=>describe(String(id),namesFor(r))
 function history(c){
   const {r,box,foot}=c
   const logs=r.logs
-  const own=list(S.events).filter(e=>r.id&&(e.actor_id===r.id||e.target_id===r.id))
+  const own=list(S.events).filter(e=>involves(e,r.id))
   const forming=custody(r.look.forming)
   if(forming.length)box.append(caption('在制与留养'),...forming.map(o=>info(o.title,o.ready?'可取回':o.due||'待定形')))
   if(r.look.last_harvest)box.append(detail(r,r.look.last_harvest,'上次采集'))
@@ -481,7 +482,7 @@ function review(c){
           checkExit(r,await c.read('look',{all:1,page:1}))
           checkCurrent(r,cmd)
         }
-        const data=await c.send(path,sendBody)
+        const data=await c.send(path,sendBody,r,cmd.takeChoice)
         if(c.alive()){
           const entry=outcome(r,path,data)
           if(result.expectedUnit!=null)order.push(['核对单价',fmt(result.expectedUnit)+' 石'])
@@ -508,7 +509,7 @@ function result(c){
   const {r,box,foot,page:p}=c
   const entry=p.entry
   if(p.compact){
-    const chip=pickRow(lines(entry.title,entry.pending&&'待结算'),entry.message||'收到回音',receiptArt(r,entry),
+    const chip=pickRow(lines(entry.title,entry.pending&&(entry.waitLabel||'待结算')),entry.message||'收到回音',receiptArt(r,entry),
       ()=>{p.compact=false;c.reload(false)},icon('expand',17))
     chip.classList.add('xp-receipt-card')
     chip.setAttribute('aria-label','展开行动回执')
@@ -567,10 +568,10 @@ on('me',()=>{
     draw()
   }
 })
-on('receipt',({id,path,body={},data})=>{
+on('receipt',({id,path,body={},data,origin})=>{
   const raw=pilotRoles().find(o=>o.id===id)
   if(!raw||!data||body.preview||!availablePath(path))return
-  record(records.get(roleKey(raw))||track(raw),path,body,data)
+  record(records.get(roleKey(raw))||track(raw),path,body,data,origin)
 })
 document.addEventListener('keydown',e=>{
   if(!current||e.repeat||e.isComposing)return

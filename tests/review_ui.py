@@ -82,6 +82,35 @@ def check(b,origin,w,h,out):
         dialog.wait_for(state='hidden')
         assert not p.evaluate("qa.S.reviewing")
         assert not errors,errors
+        # A secondary target and an interceptor can be absent from the
+        # envelope. All three bodies are visible, only two are personal.
+        p.evaluate("""async()=>{
+          const {S,emit}=qa
+          const {events}=await import('/static/data.js')
+          const encounter=(id,hit)=>({id:'team-'+id,kind:'combat_round',
+            actor_id:'archer',target_id:'friend',zone_id:S.zone,summary:'联手回看 '+id,
+            at:new Date().toISOString(),ref:{round_report:{round:3,combat_id:'shared-'+id,
+              actions:[{id:'archer',mode:'attack',hits:[{target:'friend',impact:.14},hit]}]}}})
+          events([encounter('流矢',{target:S.me.id,impact:.2}),
+            encounter('援护',{target:'friend',intercepted:{[S.me.id]:.15}}),
+            encounter('旁观',{target:'other',impact:.3})])
+          emit('panel',{key:'events',query:'联手回看'})
+        }""")
+        rows=p.locator('#shelf .timeline .scene-take')
+        assert rows.count()==3,rows.count()
+        personal=p.locator('#shelf .memory-tools button').first
+        assert personal.is_visible()
+        personal.click()
+        wait.wait_for()
+        assert '1 / 2' in p.locator('.memory-caption b').inner_text()
+        p.keyboard.press('Escape')
+        dialog.wait_for(state='hidden')
+        p.locator('#shelf .toolbar select').first.select_option('me')
+        assert rows.count()==2,rows.all_inner_texts()
+        assert all(word in ' '.join(rows.all_inner_texts()) for word in ['流矢','援护'])
+        assert '旁观' not in ' '.join(rows.all_inner_texts())
+        assert not errors,errors
+        print('personal timeline + two-shot reel include defender and second target OK',w,flush=True)
         print('scrub, step, synchronized mute, blur, six scenes, identity, markup, threat interrupt OK',w,flush=True)
     except Exception:
         print('page errors',errors[:4])

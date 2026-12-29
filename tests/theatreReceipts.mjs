@@ -1,3 +1,4 @@
+import {involves} from '../src/static/eventLedger.js'
 // Structured, fictional receipts. No browser, profile, clock or server needed.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -5,7 +6,7 @@ import vm from 'node:vm'
 import {readFileSync} from 'node:fs'
 import {compose} from '../src/static/theatreEvents.js'
 import {actionWords} from '../src/static/theatreWords.js'
-import {harvestStacks,inProgress,unsuccessful as isFailure,workFacts} from '../src/static/settlement.js'
+import {harvestStacks,inProgress,unsuccessful as isFailure,workFacts,workIntent,workLots,lotTitle} from '../src/static/settlement.js'
 import {newHarvest} from '../src/static/traces.js'
 
 const self='reader',other='visitor',pool='vein'
@@ -187,7 +188,7 @@ function observer(){
     listeners.history()
   }
   witness.runInNewContext({S,document,on,events,emit:noop,btn:node,h:node,setInterval:noop,plain:String,limit:s=>s,
-    newHarvest,harvestStacks,isFailure,inProgress,workFacts,stockChanges:()=>[],pilot:{current:noop},receiptRound:noop,eventRound:noop,inExchange:noop})
+    newHarvest,harvestStacks,isFailure,inProgress,workFacts,workIntent,workLots,lotTitle,stockChanges:()=>[],pilot:{current:noop},receiptRound:noop,eventRound:noop,involves})
   return {calls,document,
     order:(path,body,data)=>listeners.receipt({id:self,path,body,data}),
     world:d=>{

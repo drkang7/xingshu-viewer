@@ -1,7 +1,9 @@
 // One action, one consequence. Keep receipt detail in the battle book or
 // journal. Neither narration nor user text decides what a move accomplished.
 import {pct} from './battleReport.js'
-import {castName} from './theatreEvents.js'
+import {castName,siteArt} from './theatreEvents.js'
+import {lotTitle} from './settlement.js'
+import {itemCatalog} from './itemArtCatalog.js'
 
 const num=Number.isFinite
 const simple=x=>String(x??'').replace(/[\u0000-\u001F\u007F\u202a-\u202e\u2066-\u2069]/gi,' ').replace(/\s+/g,' ').trim()
@@ -10,9 +12,38 @@ const cut=(s,n)=>{
   return a.length>n?a.slice(0,n-1).join('')+'…':a.join('')
 }
 const proper=(x,n=9)=>/^(?:p|npc|it|trd|org|ct|pl|f|combat|pool|beast|res)_[a-z\d_-]+$/i.test(simple(x))?'':cut(x,n)
-const noun=x=>proper(castName(x),12)
+// Exact public item keys have stable labels even once a stack leaves the
+// bag. Do not treat a fuzzy artwork match as identification of a reward.
+const names=new Map(itemCatalog.map(({key,label})=>[key,label]))
+const noun=x=>proper(castName(x)||names.get(x?.key||x?.item_key),12)
 const join=(...a)=>a.filter(Boolean).join(' · ')
 const itemCount=(x,n)=>!x?'':x+(num(n)&&n>1?' ×'+n:'')
+// After the second hammer stroke the roof is in place and the last
+// scaffold is gone. Use the same frame for text, chapters and reduced motion.
+export const buildFrame=b=>b.family==='build'&&b.confirmed&&!b.pending&&!b.failed&&!b.rejected&&
+  ['cave','room','garden','hall','venue','portal','org'].includes(b.mode)?.85:0
+// In a paused chapter show the handoff, not the middle of the reach.
+function contactAt(b){
+  if((b.key==='give_heal'||b.key==='train_impart')&&b.confirmed&&!b.failed&&!b.pending&&
+    b.actor&&b.target&&b.actor!==b.target)return .65
+  if(b.family==='build'){
+    if(b.mode==='link')return .84
+    if(b.mode==='access'||b.intent==='plant')return .82
+    return buildFrame(b)
+  }
+  if(b.family==='harvest'){
+    if(b.mode==='array')return .82
+    if(b.mode==='retrieve')return .73
+  }
+  if(b.family==='forge'){
+    if(b.mode==='ready')return .72
+    if(b.mode==='forge'&&['repair','recast'].includes(b.intent))return .855
+  }
+  if(b.key==='use_inscribe'&&b.intent!=='inscribe')return .82
+  if(b.key==='give_ground')return .695
+  if(b.studyForm==='energy'||b.key==='use_auto'&&['store','withdraw','charge'].includes(b.intent))return .70
+  return 0
+}
 const work=b=>b.mode==='brew'?.764:b.mode==='forge'||b.mode==='mine'||b.mode==='refine'?.795:
   b.mode==='harvest'||b.family==='harvest'?.558:b.mode==='talisman'||b.mode==='copy'?.704:
   b.family==='smoke'?.456:b.family==='gift'||b.family==='trade'?.537:b.family==='break'?.522:.49
@@ -51,6 +82,7 @@ function battle(shot,b,self,find){
   }
   if(b.key==='combat_array'||b.key==='combat_trap'){
     const array=b.mode==='array',device=array?'杀阵':'机关'
+    if(b.pending)return {...title,what:device,detail:'待结算'}
     const left=num(b.charges)?'余 '+b.charges+' 次':''
     const damage=fact(b,/^负伤 /),loss=fact(b,/^精力-/),power=fact(b,/^阵威 /)
     const broken=b.broken?(array?'阵眼崩碎':'机关损毁'):''
@@ -105,6 +137,8 @@ function battle(shot,b,self,find){
       title.field={role:'target',at:.50,word,value,tone:blocked?'ward':b.target===self?'warning':'hit'}
     }
     title.after=.5
+  }else if(b.failed&&b.won==null&&b.key==='fight_'+b.mode){
+    title.field={role:'actor',at:.5,word:'未成',value:'',tone:'warning'}
   }else if(b.won!=null){
     title.field={role:'actor',at:.55,word:b.won?'取胜':'失利',value:ward,tone:b.won?'gain':'warning'}
   }else{
@@ -122,7 +156,7 @@ function ordinary(b,self,find){
   const actor=nameLine(b.actor,self,find)
   const lead={what:b.label,actor,detail:'',after:0,ink:b.failed?'warning':'gold'}
   const subject=proper(b.subject,11)||noun(b.item)
-  const product=noun(b.prizes?.[0])
+  const product=noun(b.prizes?.[0])||(b.family==='harvest'&&b.prizes?.length&&b.quantity>0?'物品':'')
   const have=product&&b.prizes?.length>1&&b.quantity===1?product+' ×1':itemCount(product,b.quantity)
   const level=fact(b,/^品质 /).replace(/^品质 /,'')
   const skill=fact(b,/^(技艺|炼体|修为|阵艺) ?[+-]/).split(' · ')[0]
@@ -133,12 +167,23 @@ function ordinary(b,self,find){
   const stones=fact(b,/^灵石 ?[+-]/)
   const skillTone=skill.includes('-')?'warning':'gain'
   const declare=(word,value='',tone='gain',role='actor')=>{
-    if(word)lead.field={role,at:work(b),word:cut(word,14),value:cut(value,12),tone}
+    if(word)lead.field={role,at:Math.max(work(b),contactAt(b)),word:cut(word,14),value:cut(value,12),tone}
+  }
+  if(b.key==='world_complete'){
+    lead.subject=subject
+    if(!b.confirmed||b.failed||b.pending){
+      lead.what='营建'
+      lead.detail=b.failed?'未建成':'施工中'
+    }else if(siteArt(b.building))lead.site=siteArt(b.building)
+    return lead
   }
   if(b.key==='look_plan')return lead
   if(b.pending){
-    lead.detail=b.family==='harvest'?'采集中':b.family==='build'?'施工中':'待结算'
-    if(!b.prizes?.length)lead.subject=subject
+    const special=b.family==='trade'&&b.intent
+    const lot=b.forming?.find(x=>x.remaining!==0)
+    lead.detail=special?(b.mode==='offer'?'待签收':'待交割'):lot?lotTitle(lot.role):
+      b.family==='harvest'?(b.key==='take_started'||b.mode==='mine'?'采集中':'待结算'):b.family==='build'?'施工中':'待结算'
+    if(!b.prizes?.length)lead.subject=special?other||subject:subject
     return lead
   }
   if(b.family==='smoke'){
@@ -156,13 +201,24 @@ function ordinary(b,self,find){
     return lead
   }
   const transfer=b.family==='harvest'||b.family==='gift'||b.family==='trade'||b.mode==='impart'
+  const proposed=b.stones?(b.key==='give_ground'?'拟放 ':'拟交 ')+b.stones+' 灵石':''
   if(transfer&&(!b.confirmed||b.quantity<=0)){
-    lead.subject=shop?noun(b.item):me&&other?other:subject
-    if(b.quantity<=0)lead.detail=b.family==='harvest'?'未采得':'数量为零'
-    else lead.detail=price
+    lead.subject=shop?noun(b.item):b.family==='harvest'||b.key==='give_ground'?subject:me&&other?other:subject
+    if(b.quantity<=0)lead.detail=b.family==='harvest'&&!['retrieve','ground','vault','array'].includes(b.mode)?'未采得':'数量为零'
+    else lead.detail=proposed||price
     return lead
   }
-  if(b.family==='forge'){
+  if(b.tradeRecipient&&b.confirmed&&(have||b.tradeStones)){
+    lead.subject=other
+    lead.detail=price
+    declare(have||'实收 '+b.tradeStones+' 灵石','','gain',b.tradeRecipient)
+  }else if(b.family==='forge'){
+    if(b.mode==='ready'){
+      lead.subject=noun(b.item)
+      if(b.confirmed)declare('可取回','','silver')
+      return lead
+    }
+    if(b.baseItem)lead.subject=noun(b.baseItem)
     const fire=Object.hasOwn(way,b.fire)?way[b.fire]:''
     lead.what=fire&&['brew','forge'].includes(b.mode)?fire+b.label:b.label
     if(!b.confirmed){
@@ -182,10 +238,13 @@ function ordinary(b,self,find){
     declare(award||stock,carrying?also||stones||skill||stock:stones?skill||stock:'',award?skillTone:'silver')
     if(!carrying&&subject)lead.subject=subject
   }else if(b.family==='gift'||b.mode==='impart'){
-    if(me&&other)lead.subject=other
+    if(me&&other&&b.key!=='give_ground')lead.subject=other
     else if(b.target===self&&b.mode==='gift')lead.what='赠我'
     const receiver=b.target&&b.mode!=='receive'?'target':'actor'
-    declare(have||itemCount(noun(b.item),b.quantity)||skill,'',skillTone,receiver)
+    // A balance or requested amount is not a receipt for that amount.
+    if(proposed)lead.detail=proposed
+    const handoff=b.tradeRecipient===undefined?itemCount(noun(b.item),b.quantity):''
+    declare(have||handoff||skill,'',b.key==='give_ground'?'silver':skillTone,receiver)
   }else if(b.family==='trade'||b.family==='market'||b.family==='sect'){
     lead.detail=price.startsWith(lead.what+' ')?price.slice(lead.what.length+1):price
     lead.subject=shop?(have?'':noun(b.item)):have?other:subject||other
@@ -198,8 +257,22 @@ function ordinary(b,self,find){
       if(skillTone==='warning'){lead.detail=skill;lead.after=work(b)}
     }
     else if(skill)declare(skill,'',skillTone)
+  }else if(b.family==='build'&&b.intent){
+    lead.subject=noun(b.site)
+    lead.detail=noun(b.destination)||noun(b.seed)||other
+    if(b.confirmed)declare(({link:'已连接',unlink:'已断开',allow:'准许通行',deny:'权限已收回',clear:'名单已清空',plant:'已改种'})[b.intent])
   }else if(b.family==='build'&&b.built&&b.confirmed){
     declare('建成')
+  }else if(b.key==='use_inscribe'&&b.intent!=='inscribe'){
+    lead.subject=noun(b.host)||({beast:'妖兽',item:'物件',self:'自身'})[b.intent]
+    lead.detail=noun(b.item)
+    if(b.confirmed)declare('落纹完成')
+  }else if(b.key==='use_auto'&&b.intent||b.studyForm==='energy'){
+    lead.subject=subject
+    const energy=b.energy?.[0]
+    if(b.qi)lead.detail=(b.qi>0?'拟存 ':'拟取 ')+Math.abs(b.qi)
+    else if(energy)lead.detail=({self:'自身真元',stones:'灵石',array:'阵眼',item:'器物',source:'灵源'})[energy.kind]||''
+    declare(skill||fact(b,/^(蕴真元|余次) /),'',skill?skillTone:'silver')
   }else{
     if(subject&&subject!==actor)lead.subject=subject
     declare(skill||fact(b,/^(延寿|余次|蕴真元|耗精)/),'',skill?skillTone:'silver')
@@ -222,6 +295,7 @@ export function nearbyAction(shot,visible){
     if(!anchor)continue
     let motion='',what='',detail='',tone='silver',weight=0
     if(device){
+      if(b.pending)continue
       const word=battle(shot,b,'',()=>undefined)
       what=!site&&!actor&&target&&b.killed!=null?'被'+word.what:word.what
       const stones=fact(b,/^地上遗落 /)
@@ -241,10 +315,10 @@ export function nearbyAction(shot,visible){
       if((b.evaded||b.blocked)&&target){anchor=b.target;tone='ward'}
       else if(b.mode==='death'||!actor)tone='warning'
     }else if(gift){
-      motion='gift'
+      motion=b.key==='give_ground'?'focus':'gift'
       if(b.confirmed&&!b.failed&&!b.pending){
         const receiving=actor?b.mode==='receive':b.mode!=='receive'
-        what=b.mode==='impart'?(receiving?'受传':'传功'):b.mode==='heal'?(receiving?'受疗':'疗伤'):receiving?'收礼':'赠礼'
+        what=b.key==='give_ground'?'放下':b.mode==='impart'?(receiving?'受传':'传功'):b.mode==='heal'?(receiving?'受疗':'疗伤'):receiving?'收礼':'赠礼'
         weight=1
       }
     }else if(b.family==='break'||b.family==='smoke'||b.family==='soul'){
@@ -252,10 +326,10 @@ export function nearbyAction(shot,visible){
       what=b.arrayBroken?'阵眼崩碎':b.failed&&b.family!=='smoke'?b.label+'受阻':b.label
       weight=b.pending?0:2;tone=b.failed?'warning':'ward'
     }else if(b.family==='forge'||b.family==='harvest'){
-      motion=b.family==='forge'?'forge':'focus'
+      motion=b.family==='forge'&&b.mode!=='ready'?'forge':'focus'
       if(!b.pending&&(b.confirmed||b.interrupted)){
         what=b.interrupted?'采集受阻':b.key==='take_finished'?'采收完成':b.label
-        if(!b.failed)detail=proper(castName(b.prizes?.[0]),6)
+        if(!b.failed)detail=proper(noun(b.prizes?.[0]),6)
         weight=1
       }
     }else if(b.key==='world_complete'||b.built&&b.confirmed){
@@ -276,6 +350,7 @@ export function actionWords(shot,b,self,find=()=>'',replay=!!shot.replay){
   const fight=b.family==='battle'
   const c=b.rejected?{what:b.label,detail:'未执行',ink:'warning'}:
     fight?battle(shot,b,self,find):ordinary(b,self,find)
+  if(b.key==='world_complete'&&b.rejected)c.what='营建'
   c.what=cut(c.what||'见闻',12)
   c.actor=cut(c.actor,7)
   c.subject=cut(c.subject,9)
@@ -308,7 +383,7 @@ export function chapterFor({shot,beat:b,start,duration,end},self,find){
     b.family==='harvest'?.49:b.mode==='drink'||b.mode==='eat'?.443:
     b.mode==='end'?.19:work(b)
   const present=b.family==='forge'&&b.confirmed&&b.prizes?.length&&['forge','refine','brew'].includes(b.mode)
-  const hit=copy.end?.22:present?.89:exact
+  const hit=Math.max(copy.end?.22:present?.89:exact,contactAt(b))
   const resultAt=Math.ceil(start+duration*(copy.field?.at??0))
   const detailAt=Math.ceil(start+duration*(copy.after||0))
   // Stop on the first frame that shows both the gesture and its receipt.

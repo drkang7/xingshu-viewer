@@ -60,7 +60,7 @@ export class Rig {
     this.players=new Players()
     this.map=new Map()
     const gl=flat?null:canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false,premultipliedAlpha:true,powerPreference:'low-power'})
-    if(!gl){this.ctx=canvas.getContext('2d');return}
+    if(!gl){this.ctx=canvas.getContext('2d',{willReadFrequently:flat||undefined});return}
     this.gl=gl
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true})
     canvas.addEventListener('webglcontextrestored',()=>{this.lost=false;this.init()})
@@ -92,9 +92,8 @@ export class Rig {
   resize(w,h,r){
     this.w=w;this.h=h
     const width=Math.round(w*r),height=Math.round(h*r)
-    if(this.node.width!==width||this.node.height!==height){
-      this.node.width=width;this.node.height=height
-    }
+    if(this.node.width!==width)this.node.width=width
+    if(this.node.height!==height)this.node.height=height
     if(this.ctx)this.ctx.setTransform(r,0,0,r,0,0)
     else this.gl.viewport(0,0,width,height)
   }

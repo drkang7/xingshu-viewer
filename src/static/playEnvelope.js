@@ -67,3 +67,39 @@ export function normalizeScene(look,prior,page=1){
   out.here={...out.here,places:records}
   return out
 }
+
+// A target id identifies the object, not the collection it was taken from.
+// Snapshot only the few labels needed for the receipt before inventory moves.
+function takeHint(kind,id,entry,place){
+  const name=entry?.name||entry?.display_name_ugc?.text||entry?.display_name
+  const pick=fields=>Object.fromEntries(Object.entries(fields).filter(([,v])=>typeof v==='string'&&v))
+  const out=pick({id,kind,name,resource:entry?.resource,place_id:place||entry?.place_id})
+  if(entry&&['array','ground','vault'].includes(kind))
+    out.item=pick({id,key:entry.item_key||entry.key,name,kind:entry.kind})
+  return out
+}
+export function vaultChoice(id,place,data){
+  if(!id||!place||!data||data.vault_hidden)return
+  if(data.garden_pool?.id===id)return takeHint('pool',id,data.garden_pool,place)
+  if(id===place&&data.vault_stones>0)return takeHint('vault',id,null,place)
+  const item=Array.isArray(data.vault_items)&&data.vault_items.find(o=>(o.item_id||o.id)===id)
+  if(item)return takeHint('vault',id,item,place)
+}
+export function takeOrigin(r,body,selection){
+  const id=body?.target_id,h=r?.look?.here
+  if(!id||!h)return
+  const sources=[]
+  const pool=(field,kind)=>{
+    const items=Array.isArray(h[field])?h[field]:[]
+    const row=items.find(o=>o?.id===id||kind==='array'&&o?.item_id===id)
+    if(row)sources.push(takeHint(kind,id,row))
+  }
+  pool('arrays','array');pool('ground','ground');pool('pools','pool')
+  if(selection?.id===id&&['vault','pool'].includes(selection.kind)&&
+    h.places?.some(p=>p?.id===selection.place_id)){
+    if(sources.some(s=>s.kind!==selection.kind))return
+    return selection
+  }
+  pool('places','place')
+  if(sources.length===1)return sources[0]
+}

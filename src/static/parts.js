@@ -177,6 +177,16 @@ function passer(a,art){
   const [cx,ny,waist]=humanJoints[art],x=Math.round(cx*a.W),y=Math.round(ny*a.H),v=Math.round(waist*a.H)
   const L=a.W
   a.split('upper','base',`M0 0 L${L} 0 L${L} ${v} L0 ${v}Z`,6)
+  // Only this straight, full-width cut guarantees empty rows. Keep the
+  // original joint system and the transparent gutter above the belt.
+  // Aligned heights preserve the first six mip levels on the large cards.
+  const skip=Math.floor((v-32)/64)*64
+  if(skip>0&&a.H%64===0){
+    const base=a.by.base,img=surface(L,a.H-skip)
+    img.getContext('2d',{willReadFrequently:true}).drawImage(base.img,0,-skip)
+    base.img.height=1
+    base.img=img;base.y=skip;base.trim=skip
+  }
   // Umbrellas, spears and fans must not jump along with a hat.
   const half=Math.round(a.H*.083)
   const noHead=['guests3','adepts0','npc0'].includes(art)
@@ -243,12 +253,14 @@ export function paintLayers(a,p,draw,bones=solve(a,p)){
 // Transform the contact point back through the live joint, so the empty crescent
 // inside a moving tail and transparent space above the head remain empty.
 function covered(part,x,y){
-  const {width:w,height:h}=part.img
+  // Keep the hit-test grid anchored to the original pixels after a trim.
+  const trim=part.trim||0,w=part.img.width,h=part.img.height+trim
+  y+=trim
   if(x<0||y<0||x>=w||y>=h)return false
   if(!part.mask){
     const m=surface(Math.max(1,Math.ceil(w/5)),Math.max(1,Math.ceil(h/5)))
     const c=m.getContext('2d',{willReadFrequently:true})
-    c.drawImage(part.img,0,0,m.width,m.height)
+    c.drawImage(part.img,0,trim*m.height/h,m.width,part.img.height*m.height/h)
     const rgba=c.getImageData(0,0,m.width,m.height).data
     const bits=new Uint8Array(m.width*m.height)
     for(let i=0;i<bits.length;i++)bits[i]=rgba[4*i+3]

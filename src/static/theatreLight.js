@@ -24,7 +24,7 @@ function stroke(key){
   const img=castAtlas.img,n=img.naturalWidth/4
   const cell=document.createElement('canvas')
   const s=cell.width=cell.height=Math.floor(n)
-  const g=cell.getContext('2d')
+  const g=cell.getContext('2d',{willReadFrequently:true})
   g.drawImage(img,n*(i%4),n*Math.floor(i/4),n,n,0,0,s,s)
   g.globalCompositeOperation='destination-in'
   for(const a of [true,false]){
@@ -118,10 +118,11 @@ export function drawObject(c,item,o,size,angle=0,alpha=1,fallback=''){
   return ok
 }
 const props={forge:['forge_table','pill_furnace'],letter:['jade_slip'],sight:['jade_slip'],market:['stones','jade_slip'],
-  trade:['stones','gift','jade_slip'],sect:['stones','jade_slip'],build:['wood_log'],harvest:['spirit_herb'],gift:['gift'],train:['jade_slip'],smoke:['pill_furnace']}
+  trade:['stones','gift','jade_slip'],sect:['stones','jade_slip'],build:['wood_log'],harvest:['spirit_herb'],gift:['gift','stones'],train:['jade_slip'],smoke:['pill_furnace']}
 export function warmBrushes(beat,wait=null){
   if(['forge','battle','smoke','break','soul','train','gift','rift'].includes(beat.family))warmSpells()
-  const items=[beat.tool,beat.item,...beat.prizes.slice(0,3),...beat.matter.slice(0,3)]
+  const items=[beat.tool,beat.item,beat.baseItem,beat.host,beat.origin?.item,beat.seed,beat.site,beat.destination,
+    ...(beat.energy||[]).slice(0,3).map(x=>x.kind==='stones'?'stones':x.item),...beat.prizes.slice(0,3),...beat.matter.slice(0,3)]
   for(const x of [...(props[beat.family]||[]),...items].filter(Boolean)){
     const ready=warmItem(typeof x==='string'?{key:x}:x)
     if(wait)wait.push(ready)
@@ -198,8 +199,10 @@ export function vignette(c,w,h,focus,v,shade,hot){
   const key=[c.canvas.width,c.canvas.height,w,h,focus.x,focus.y,hot,shade[1]].join('|')
   if(!lastMatte||lastMatte.key!==key){
     const surface=lastMatte?.surface||document.createElement('canvas')
-    surface.width=c.canvas.width;surface.height=c.canvas.height
+    if(surface.width!==c.canvas.width)surface.width=c.canvas.width
+    if(surface.height!==c.canvas.height)surface.height=c.canvas.height
     const layer=surface.getContext('2d')
+    layer.resetTransform();layer.clearRect(0,0,surface.width,surface.height)
     layer.setTransform(surface.width/w,0,0,surface.height/h,0,0)
     matte(layer,w,h,focus,shade,hot)
     lastMatte={key,surface}

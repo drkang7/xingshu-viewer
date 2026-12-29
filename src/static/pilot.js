@@ -2,7 +2,7 @@
 // DOM datasets, action history or URL. Only explicit people in this tab can act.
 import {S,emit,toast,plain} from './core.js'
 import {beginShowcase,stepShowcase} from './playPractice.js'
-import {normalizeScene,normalizeWorld,roomId} from './playEnvelope.js'
+import {normalizeScene,normalizeWorld,roomId,takeOrigin} from './playEnvelope.js'
 import {Api,mergeSnapshot,follow,seal,unseal,examples,demoRead,demoWrite,
   startPractice,endPractice,expandVisible} from './pilotProtocol.js'
 const api = new Api(), entries = new Map(), liveKeys = new WeakMap(), updates = new WeakMap()
@@ -166,19 +166,20 @@ function rehearsal(id,begin,scenario=''){
   emit('manualRefresh',{id})
   return r
 }
-function pushReceipt(r,path,body,data,failed=false){
+function pushReceipt(r,path,body,data,failed=false,origin){
   if(!visible(r)||path.startsWith('account/')||path==='messages/read')return
   const filter=(k,v)=>/token|password|invite|secret|bind_code|idem_key|cookie|authorization|^code$/i.test(k)?undefined:v
   const slim=o=>JSON.parse(JSON.stringify(o,filter)||'{}')
-  emit('receipt',{id:r.id,path,body:slim(body),data:slim(data),failed,demo:r.demo})
+  emit('receipt',{id:r.id,path,body:slim(body),data:slim(data),failed,demo:r.demo,...(origin?{origin:slim(origin)}:{})})
 }
-async function send(id,path,body={}){
+async function send(id,path,body={},takeChoice){
   const r=ensure(id)
   if(!selected||selected.demo!==r.demo)throw Error('请先切到正确的操控角色。')
   if(r.busy)throw Error('上一项仍在处理，暂不重复提交。')
   if(!body||Array.isArray(body)||typeof body!=='object'||path==='account/register')throw Error('请核对参数。')
   const preview=previews.has(path)&&body.preview===true
   if(!r.demo&&r.look.me.id!==r.id)throw Error('操作身份已变化，请重新接入。')
+  const origin=path==='take'?takeOrigin(r,body,takeChoice):undefined
   r.busy=true
   let ok=false
   try{
@@ -188,11 +189,11 @@ async function send(id,path,body={}){
     ok=true
     r.revisionNumber=(r.revisionNumber||0)+1
     r.hydratedAt=0;r.hydrating=null;updates.delete(r)
-    if(!path.startsWith('account/'))pushReceipt(r,path,body,data)
+    if(!path.startsWith('account/'))pushReceipt(r,path,body,data,false,origin)
     return data
   }catch(e){
     if(e.status===401)r.invalid=true
-    if(!preview&&!e.uncertain)pushReceipt(r,path,body,{reason:e.message,failed:true},true)
+    if(!preview&&!e.uncertain)pushReceipt(r,path,body,{reason:e.message,failed:true},true,origin)
     if(e.uncertain)e.message+=' 结果尚未核实，请先刷新回执，勿重复发送。'
     throw e
   }finally{

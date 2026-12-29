@@ -441,12 +441,13 @@ function archive(){
   enqueue(steles.map(p=>p.id),'book',300000)
 }
 import {exchange,ledgerRow,isLedger} from './tracePanel.js'
+import {involves} from './eventLedger.js'
 import {reviewTools,reviewButton} from './review.js'
 import {reelButton,photoTools} from './reel.js'
 function history(){
   const list=h('div','timeline'),tape=reviewTools()
   const render=()=>{
-    const entries=S.events.filter(e=>(!filter||(filter==='delta'?isLedger(e):filter==='me'?e.actor_id===S.me.id||e.target_id===S.me.id:eventKind(e)===filter))&&matches(e.summary,where(e.zone_id),e.id,identity(e.actor_id)))
+    const entries=S.events.filter(e=>(!filter||(filter==='delta'?isLedger(e):filter==='me'?involves(e,S.me.id):eventKind(e)===filter))&&matches(e.summary,where(e.zone_id),e.id,identity(e.actor_id)))
     tape.update(entries.filter(e=>!isLedger(e)))
     list.replaceChildren(...entries.map(e=>{
       if(isLedger(e))return ledgerRow(e)

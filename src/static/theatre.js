@@ -1,17 +1,17 @@
 import {ScenePrint} from './theatrePrint.js'
 import {drawEye,warmHand} from './theatreEye.js'
-import {chapterFor} from './theatreWords.js'
+import {buildFrame,chapterFor} from './theatreWords.js'
 import {$,S,limit,asset,artReady,emit,hash,local,here,zone,look,equipped} from './core.js'
 import {warmItem} from './itemArt.js'
 import {oldSites} from './battleReport.js'
 import {CutQueue,compose,castName,roundOf} from './theatreEvents.js'
 import {stations,stance,pairPlans,impactTime,stillBeat} from './theatreBlocking.js'
 import {pose,env,phase,unit,mix,battleStep,passingStep} from './theatrePoses.js'
-import {dancerPosition,drawDancer,fitSuit,prepareHands,actorScale,dressRoom,costumeArt} from './theatreDancer.js'
+import {directAttention,dancerPosition,drawDancer,fitSuit,prepareHands,actorScale,dressRoom,costumeArt} from './theatreDancer.js'
 import {wildSprite,drawWild,beastVoice,warmWild,leadingPaw} from './theatreWild.js'
 import {wornPet,companion,petVoice} from './theatrePets.js'
-import {paintGround,paintAction,workContact} from './theatreRites.js'
-import {battleGround,battleStrike,offensive} from './theatreFight.js'
+import {paintGround,paintAction,workContact,careLink} from './theatreRites.js'
+import {battleGround,battleStrike,offensive,useResolved} from './theatreFight.js'
 import {vec,lightOf,vignette,warmBrushes,warmSpells,shadow,haze} from './theatreLight.js'
 
 const {sin,PI,abs,min,max}=Math
@@ -37,6 +37,7 @@ function context(){
     if(p.key)known.set(p.key,p)
   }
   for(const a of [S.world.actors,S.world.places,here().people,here().pools,here().places,here().ground,S.d.bag,S.d.me_detail?.manuals,S.d.manuals,S.d.combat?.members])for(const p of rows(a))add(p)
+  for(const a of rows(here().arrays))if(a)add({...a,id:a.id||a.item_id,array:true})
   add(S.me)
   return {self:S.me.id,drill:!!(S.demo||S.d.combat?.drill||S.d.demo||S.playing?.demo||S.world.version==='演练'),
     get:key=>known.get(key)||S.detail.get(key)||memo.get(key)||(S.names.has(key)?{id:key,name:S.names.get(key)}:undefined),
@@ -55,7 +56,7 @@ function cues(b){
     const impact=b.blocked||b.defenders?.length?'shield':'hit'
     if(b.mode==='open'||b.mode==='ambush'||b.aim)return [[.08,'drum',.66]]
     if(b.mode==='end')return b.won?[[.12,'chime',.72]]:b.failed?[[.21,'drum',.49]]:[]
-    if(b.mode==='use')return [[.49,'heal']]
+    if(b.mode==='use')return useResolved(b)?[[.49,'heal']]:b.failed?[[.49,'miss',.52]]:[]
     if(b.mode==='death')return [[.44,'break'],[.66,'wind',.55]]
     if(b.mode==='escape'||b.mode==='move')return [[.26,'step'],[.4,b.escape===false?'shield':'wind']]
     if(b.mode==='guard'||b.mode==='defend')return [[.24,'shield',.73]]
@@ -70,10 +71,13 @@ function cues(b){
   }
   const sound={
     move:b.mode==='portal'?[[.18,'cast'],[.42,'wind']]:[[.16,'step',.61],[.36,'step',.78],[.55,'step',.74],[.77,'step',.64]],
-    harvest:b.mode==='mine'?[[.478,'metal'],[.756,'metal',.77]]:[[.49,'leaves'],[.74,'chime',.55]],
-    sect:[[.36,'paper']],trade:[[.54,'coin']],market:[[.21,'paper'],[.59,'coin',.74]],letter:[[.31,'paper',.57]],
-    sight:[[.34,'cast',.56]],gift:[[.54,b.mode==='heal'?'heal':'chime',.65]],
-    build:b.mode==='demolish'?[[.49,'break']]:[[.48,'wood'],[.76,'wood',.83]],
+    harvest:b.mode==='mine'?[[.478,'metal'],[.756,'metal',.77]]:
+      b.mode==='array'?[[.229,'cast',.48],[.56,'chime',.74]]:
+      ['retrieve','ground','vault'].includes(b.mode)?[[.45,'wind',.34],[.661,'chime',.48]]:[[.49,'leaves'],[.74,'chime',.55]],
+    sect:[[.36,'paper']],trade:b.pending||b.mode==='offer'?[[.31,'paper',.61]]:[[.54,'coin']],market:[[.21,'paper'],[.59,'coin',.74]],letter:[[.31,'paper',.57]],
+    sight:[[.34,'cast',.56]],gift:b.mode==='ground'?[[.608,b.stones>0?'coin':'wood',.5]]:[[.54,b.mode==='heal'?'heal':'chime',.65]],
+    build:b.mode==='demolish'?[[.49,'break']]:b.intent==='plant'?[[.429,'leaves'],[.53,'water',.61]]:
+      ['stele','plot','manage','access'].includes(b.mode)?[[.27,'paper',.69],[.73,'chime',.55]]:[[.478,'wood'],[.756,'wood',.83]],
     smoke:[[.13,'flame'],[.465,'break']],soul:[[.22,'wind'],[.51,'spirit']],
     break:b.mode==='bottleneck'?[[.39,'drum']]:[[.18,'cast'],[.54,'spirit']],
     rift:[[.16,'wind'],[.56,'spirit']],world:[[.224,'paper',.36]]
@@ -86,7 +90,7 @@ function cues(b){
     lotus:[[.33,'heal',.61]],temper:[[.226,'wind'],[.487,'wind',.79]],open:[[.24,'cast'],[.57,'chime',.66]]}
   const parts=sound[b.family]||(b.mode==='breed'?[[.29,'water'],[.54,'leaves']]:b.mode==='brew'?[[.19,'flame'],[.414,'cast',.49],[.854,'chime']]:
     act[pose(b,.5).action]||[[.34,'cast',.66]])
-  if(b.failed&&b.family!=='smoke')return [...parts.filter(([u,k])=>u<.45&&k!=='chime'),[.52,'miss',.62]]
+  if(b.failed&&b.family!=='smoke')return [...parts.filter(([u,k])=>u<.45&&k!=='chime'&&(k!=='heal'||b.occupation)),[.52,'miss',.62]]
   if(b.pending||!b.confirmed&&['harvest','trade','gift','forge'].includes(b.family))
     return parts.filter(([,k])=>k!=='chime'&&k!=='coin'&&k!=='heal')
   return parts
@@ -152,9 +156,13 @@ function kine(plan,id,x,y,sign,role,frame,h,clock,hidden,contact,travel=0){
   const going=finish?phase(u,beast?.837:.899,1):0
   const leave=b.family==='battle'&&role==='actor'&&(b.escape===true||b.escapable===true||b.mode==='death')
   const edge=frame.calm?1:coming*(leave?1:1-going)
+  // The actor's y already includes a jump or stride. Each other participant
+  // arrives at a separate ground plane, including the one across the wrist.
+  let floor=role==='actor'?frame.stage.places.y:y
   // Approaching from a named map pool changes depth. Heroes at the front
   // stay life-size and turn on the spot. A departing actor never backslides.
   if(mark&&edge<1){
+    floor=mix(mark.y,floor,edge)
     const approach=beast?sin(PI*edge)*.049*h:0
     x=mix(mark.x,x,edge);y=mix(mark.y,y,edge)-approach
     size=mix(mark.h*(beast?1.14:1),size,edge)
@@ -164,7 +172,7 @@ function kine(plan,id,x,y,sign,role,frame,h,clock,hidden,contact,travel=0){
   // An anchored figure changes pose on a frame boundary. Never expose
   // the standing and articulated heads at the same time.
   const opacity=mark&&!beast&&!leave?Number(blend>=.46):blend
-  const transition={blend:opacity,mark,leave,hidden:hidden||!id||frame.notice}
+  const transition={blend:opacity,mark,leave,floor,hidden:hidden||!id||frame.notice}
   const wildcard=beast&&wildSprite(castName(p))
   if(!hidden&&id&&!beast&&art){
     const resting=mark&&b.mode!=='death'?1-edge:0
@@ -268,22 +276,40 @@ function sampleActor(plan,f,v,t,u,position){
 // A sleeve, face and hair are several overlapping cutouts. Fading each
 // individually shows the back of the head through the face. Flatten just
 // the entering or departing figure, reusing a single bounded work surface.
-let silhouette
+let silhouette,lastBlend=0
 function paintBody(c,a,alpha){
   if(alpha<=0)return
   if(alpha>=.999){drawDancer(c,a);return}
   const raster=c.getTransform()
   const scale=min(1.75,Math.hypot(raster.a,raster.b),960/a.h)
   const side=Math.ceil(a.h*2.84*scale/64)*64
+  let left=Math.floor(a.x*scale-side*.5),top=Math.floor(a.y*scale-side*.684)
+  let width=side,height=side
+  // Clip in the existing offscreen pixel grid. Never change the pose,
+  // scale or sampling phase. A reflected view reverses the two limits.
+  if(!raster.b&&!raster.c&&raster.a&&raster.d&&!c.shadowBlur&&!c.shadowOffsetX&&!c.shadowOffsetY&&
+    (!c.filter||c.filter==='none')&&c.globalCompositeOperation==='source-over'){
+    const sx=scale/raster.a,sy=scale/raster.d
+    const x0=-raster.e*sx,x1=(c.canvas.width-raster.e)*sx
+    const y0=-raster.f*sy,y1=(c.canvas.height-raster.f)*sy
+    const pad=Math.ceil(2+2*max(abs(sx),abs(sy)))
+    const right=min(left+side,Math.ceil(max(x0,x1))+pad)
+    const bottom=min(top+side,Math.ceil(max(y0,y1))+pad)
+    left=max(left,Math.floor(min(x0,x1))-pad)
+    top=max(top,Math.floor(min(y0,y1))-pad)
+    width=right-left;height=bottom-top
+    if(width<=0||height<=0)return
+  }
+  lastBlend=performance.now()
   if(!silhouette)silhouette=document.createElement('canvas').getContext('2d')
   const g=silhouette,canvas=g.canvas
-  if(canvas.width<side||canvas.height<side)canvas.width=canvas.height=side
-  const left=Math.floor(a.x*scale-side*.5),top=Math.floor(a.y*scale-side*.684)
-  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,side,side)
+  if(canvas.width<width)canvas.width=Math.ceil(width/64)*64
+  if(canvas.height<height)canvas.height=Math.ceil(height/64)*64
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,width,height)
   g.setTransform(scale,0,0,scale,-left,-top)
   drawDancer(g,a)
   c.globalAlpha*=alpha
-  c.drawImage(canvas,0,0,side,side,left/scale,top/scale,side/scale,side/scale)
+  c.drawImage(canvas,0,0,width,height,left/scale,top/scale,width/scale,height/scale)
 }
 function fighter(c,a,f){
   if(!a||a.hidden)return
@@ -371,6 +397,8 @@ export class Theatre{
       source:'snapshot',result:{round_report:report,combat:S.d.combat||previous.combat,combat_id:S.d.combat?.id||previous.combat?.id}})
   }
   update(now,w,hgt,quiet=false,project,watchers){
+    // Reclaim the high-water surface after a burst, not between strikes.
+    if(silhouette&&!this.queue.current&&now-lastBlend>5000){silhouette.canvas.height=1;silhouette=null}
     this.ink.trim(now)
     const current=this.queue.step(now)
     if(!current){
@@ -505,7 +533,11 @@ function rehearse(shot,replay,artFor,wait=null,fixedCast=false,self=S.me.id){
 function quietPose(b){
   if(b.rejected)return 0
   if(b.family==='forge'&&b.confirmed&&!b.failed&&b.prizes?.length&&['brew','forge','refine'].includes(b.mode))return .89
-  if(b.family==='harvest'&&b.confirmed&&!b.failed)return b.mode==='mine'?.89:.67
+  if(b.family==='build'&&b.intent||b.family==='use'&&b.mode==='inscribe')return b.intent==='plant'?.82:.855
+  if(b.family==='build')return buildFrame(b)||.529
+  if(b.family==='forge'&&b.intent)return b.mode==='ready'?.72:.855
+  if(b.family==='harvest'&&b.confirmed&&!b.failed)return b.mode==='mine'?.89:b.mode==='array'?.82:.71
+  if(b.studyForm==='energy'||b.family==='use'&&b.intent||b.family==='gift'&&b.mode==='ground')return .70
   return .529
 }
 function sampleFrame(current,view,w,hgt,quiet,self,firstPerson,project,watchers){
@@ -622,10 +654,9 @@ function paintFrame(c,f,pos){
   if(!b.rejected&&!f.notice)ground(c,f)
   for(const p of f.cast){
     if(p.hidden)continue
-    const origin=vec(p,0,0)
-    const floor=p.floor??(p.mark&&p.mark.kind!=='beast'?mix(p.mark.y,v.y,p.blend):v.y)
-    const k=unit(1-abs(floor-origin.y)/(h*.346))
-    if(p.blend>0||p.wild&&p.mark)shadow(c,{x:origin.x,y:floor},p.h,(.68+k*.32)*(p.wild&&p.mark?1:p.blend))
+    const floor=p.floor??p.y
+    const lift=unit((floor-p.y)/(h*.26))
+    if(p.blend>0||p.wild&&p.mark)shadow(c,{x:p.x,y:floor},p.h*(1-.14*lift),(1-.38*lift)*(p.wild&&p.mark?1:p.blend))
     if(p.id&&pos)pos.set(p.id,{id:p.id,x:p.x,y:p.y,h:p.h,kind:p.beast?'beast':'actor',main:p.id===f.self,acting:true})
   }
   f.cast.sort((a,b)=>a.y-b.y)
@@ -642,6 +673,14 @@ function paintFrame(c,f,pos){
       const hit=pos?.get(hero.id)
       if(hit)hit.pet={x,y,h:size}
     }
+  }
+  directAttention(f, battle && offensive(b))
+  // The eyes pick up the approaching light before the shoulder yields.
+  const z=f.target
+  if(z?.p&&!z.hidden&&!z.attention&&!f.calm&&!f.notice&&careLink(b,a,z,v.first&&f.handLayer)){
+    const look=env(u,.386,.573,.741,.898),catching=env(u,.488,.643,.67,.829),settle=env(u,.599,.731,.792,.941)
+    z.attention={cue:'receive',pitch:.061*catching+.032*settle,lean:.006*catching,
+      near:2.5*catching-3.6*settle,far:-1.5*catching,lid:.27*look,attend:.84*look,squeeze:0,tension:.14*catching}
   }
   for(const p of f.cast)fighter(c,p,f)
   f.handLayer?.()
@@ -667,7 +706,7 @@ export async function planMovie(ev,artFor,w,h,cast,lens={}){
   const hands=hasRole&&(lens.first||lens.readings)?Promise.all([warmHand('handblade'),warmHand('palm')]):null
   const trim=['waveFx3','embersFx2','embersFx3','tools1','tools2','tools7']
   for(const b of shot.beats){
-    if(b.family==='build')trim.push('props0','props1','props2','props3','props8','town3')
+    if(b.family==='build'||b.key==='world_complete')trim.push('props0','props1','props2','props3','props8','town3')
     if(b.family==='harvest'){
       trim.push('props3','props5','props6')
       if(b.minted)wait.push(warmItem({key:'stones'}))

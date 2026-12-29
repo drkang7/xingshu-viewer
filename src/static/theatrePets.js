@@ -42,13 +42,13 @@ function train(p){
     c.width=w;c.height=h
     return c
   }
-  const skin=canvas(),g=skin.getContext('2d')
+  const skin=canvas(),g=skin.getContext('2d',{willReadFrequently:true})
   if(!drawItem(g,{key:art.key},0,0,w,h))return null
   const left=x-(art.index%4)*313.5,top=y-Math.floor(art.index/4)*313.5
   const [face,fly,...parts]=trims[art.key]
   const layers=[]
   for(const [type,cx,cy,...points] of parts){
-    const image=canvas(),z=image.getContext('2d'),shape=new Path2D()
+    const image=canvas(),z=image.getContext('2d',{willReadFrequently:true}),shape=new Path2D()
     for(let i=0;i<points.length;i+=2)shape.lineTo(points[i]*3.135-left,points[i+1]*3.135-top)
     shape.closePath()
     z.lineWidth=18;z.lineJoin='round';z.fill(shape);z.stroke(shape)

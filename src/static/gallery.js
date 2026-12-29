@@ -1,5 +1,5 @@
 // A local portrait gallery. It never changes the live roster, location or battle state.
-import {S,h,btn,icon,on,artReady,clamp,COMPANION,look,hasPeer,limit,identity} from './core.js'
+import {S,h,btn,compatible,icon,on,artReady,clamp,COMPANION,look,hasPeer,limit,identity} from './core.js'
 import {Rig} from './rig.js'
 import {paintPortrait} from './portrait.js'
 
@@ -9,7 +9,7 @@ const dialog=h('dialog','portraitGallery')
 dialog.setAttribute('aria-label','人物绘卷')
 const mark=h('div','portraitCaption')
 const under=h('canvas','portraitUnder'),fig=h('canvas','portraitActors'),over=h('canvas','portraitOver')
-const base=under.getContext('2d'),lights=over.getContext('2d')
+const base=under.getContext('2d',{willReadFrequently:compatible||undefined}),lights=over.getContext('2d',{willReadFrequently:compatible||undefined})
 const close=btn('orb','合上绘卷',()=>dialog.close(),icon('close',22))
 const mode=btn('orb','隐去题字',()=>toggleInk(),icon('hide',20))
 const lens=btn('orb','近看神情',()=>toggleLens(),icon('near',21))
@@ -200,7 +200,7 @@ on('gallery',k=>{
   S.gallery=true
   sea.src='/static/art/museSea.webp'
   dialog.showModal()
-  if(!rig)rig=new Rig(fig)
+  if(!rig)rig=new Rig(fig,{flat:compatible})
   window.addEventListener('resize',resize)
   resize();choose(k)
   Promise.all([...drawKeys().map(artReady),sea.decode().catch(()=>null)]).then(()=>{

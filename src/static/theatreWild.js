@@ -74,7 +74,7 @@ const frame=(n,lo,hi)=>{
 }
 function cut(image,n){
   const [ex,ey,nx,ny,ground,kind]=joints[n]
-  const base=canvas(),c=base.getContext('2d')
+  const base=canvas(),c=base.getContext('2d',{willReadFrequently:true})
   base.width=base.height=N
   for(const [lo,hi] of [[0,150],[150,N]]){
     const [x,y,w,h]=frame(n,lo,hi)
@@ -82,14 +82,25 @@ function cut(image,n){
   }
   const limbs=[]
   const detach=(type,x,y,points)=>{
-    const tile=canvas(),ctx=tile.getContext('2d'),shape=new Path2D()
-    tile.width=tile.height=N
-    for(let i=0;i<points.length;i+=2)shape.lineTo(points[i]*N/100,points[i+1]*N/100)
+    const tile=canvas(),ctx=tile.getContext('2d',{willReadFrequently:true}),shape=new Path2D()
+    let left=N,top=N,right=0,bottom=0
+    for(let i=0;i<points.length;i+=2){
+      const u=points[i]*N/100,v=points[i+1]*N/100
+      shape.lineTo(u,v)
+      left=Math.min(left,u);right=Math.max(right,u)
+      top=Math.min(top,v);bottom=Math.max(bottom,v)
+    }
+    // The round 19px seam extends 9.5px outside the contour. Leave
+    // room for bilinear filtering and keep the original subpixel phase.
+    left=Math.max(0,Math.floor(left)-12);top=Math.max(0,Math.floor(top)-12)
+    tile.width=Math.min(N,Math.ceil(right)+12)-left
+    tile.height=Math.min(N,Math.ceil(bottom)+12)-top
+    ctx.translate(-left,-top)
     shape.closePath()
     ctx.lineWidth=19;ctx.lineJoin='round';ctx.fill(shape);ctx.stroke(shape)
     ctx.globalCompositeOperation='source-in';ctx.drawImage(base,0,0)
     c.globalCompositeOperation='destination-out';c.fill(shape)
-    limbs.push({tile,type,x,y})
+    limbs.push({tile,type,x,y,left,top})
   }
   const flying=['wing','swim','wisp','wave'].includes(kind)
   if(kind==='wing'){
@@ -175,10 +186,12 @@ export function drawWild(ctx,m,x,y,size,dir,time,{lunge=0,recoil=0,coil=0,impact
   ctx.rotate(r+defeat*.59);ctx.translate(-50,-ground)
   ctx.globalAlpha*=1-defeat*.87
   ctx.drawImage(base,0,0,100,100)
-  for(const {type,x,y,tile} of limbs){
+  for(const {type,x,y,tile,left,top} of limbs){
     const angle=type==='wing'?.075*flutter-.095*coil+.1*recoil:
       type==='paw'||type==='claw'?paw:head
-    ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.drawImage(tile,-x,-y,100,100);ctx.restore()
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle)
+    ctx.drawImage(tile,left*100/N-x,top*100/N-y,tile.width*100/N,tile.height*100/N)
+    ctx.restore()
   }
   if(impact>0){
     ctx.save();ctx.globalCompositeOperation='screen'

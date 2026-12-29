@@ -234,7 +234,7 @@ export function report(r,entry,command={mode:entry.mode}){
   const d=entry.data||{},won=entry.receipt?.won
   const round=deskRound(d,entry.pending,entry.path,command)
   const pending=entry.ok&&!entry.receipt&&(entry.pending||!round&&d.combat?.submitted)
-  const status=entry.uncertain?'待核对':won===false?'失利':!entry.ok?'未成':pending?'待结算':won===true?'得胜':'已回执'
+  const status=entry.uncertain?'待核对':won===false?'失利':!entry.ok?'未成':pending?(entry.waitLabel||'待结算'):won===true?'得胜':'已回执'
   const mood=entry.uncertain||pending?'':won===false||!entry.ok?'warn':won===true||!round&&entry.path!=='fight'?'ok':''
   const b=entry.receipt
   const strikes=fieldLines(d)

@@ -1,4 +1,4 @@
-"""Test all seven samples, without login, startup or game I/O. Optional THEATRE_SHOTS."""
+"""Test seven scenes and the workshop, without login, startup or game I/O. Optional THEATRE_SHOTS."""
 import os
 from urllib.parse import urlsplit
 from pathlib import Path
@@ -7,6 +7,39 @@ from playwright.sync_api import sync_playwright
 from theatre_ui import STATIC,virtual,snap
 
 titles=['双剑问道','白虎截道','送火收丹','开炉锻器','丹凤朝阳','引雷破境','一莲相赠']
+def crafts(page,w,wait,glass,audio):
+    titles='引弓试射 枪剑相逢 凿取灵矿 察材参悟 水法提纯 旧剑修补 退火开匣 剑上落纹 药圃改种 连接阵路 断开阵路 收回阵眼 存入真元 取出真元 开卷研读 夜观星河'.split()
+    page.evaluate("rig.emit('roles',{tab:'demo'})")
+    page.get_by_role('button',name='百艺演练',exact=True).click()
+    wait.wait_for()
+    start=len(audio)
+    assert page.locator('.film-jump option').count()==len(titles)+1
+    steps=range(len(titles)) if w!=844 else [0,1,7,11,15]
+    populated=0
+    for i in steps:
+        if i:page.get_by_label('选择观摩场景').select_option(index=i+1)
+        wait.wait_for()
+        assert titles[i] in glass.locator('.memory-caption b').inner_text()
+        assert '离线示例' in glass.inner_text() and 'OFFSTAGE' not in glass.inner_text()
+        glass.locator('.film-key').first.evaluate("x=>x.click()")
+        v=wait.input_value()
+        assert int(v)>100
+        if w!=844:snap(page,'skill-'+str(w)+'-'+str(i))
+        camera=glass.locator('.film-camera')
+        if camera.is_visible():
+            camera.click()
+            assert wait.input_value()==v
+            populated+=1
+            if w!=844:snap(page,'skill-'+str(w)+'-'+str(i)+'-eye')
+            camera.click()
+        assert page.evaluate('rig.own()===rig.prev && !rig.events.length')
+    assert populated==len(steps),(w,populated,len(steps))
+    assert len(audio)==start
+    page.keyboard.press('Escape')
+    glass.wait_for(state='hidden')
+    assert page.evaluate('!rig.S.reviewing && rig.own()===rig.prev && !rig.events.length')
+    print('ATELIER',w,len(steps),'wide / first, view switch, isolation OK',flush=True)
+
 def check(browser,w,h):
     page=browser.new_page(viewport=dict(width=w,height=h),service_workers='block',has_touch=w<900)
     page.set_default_timeout(14500)
@@ -125,6 +158,7 @@ def check(browser,w,h):
         value=wait.input_value();page.wait_for_timeout(180);assert value==wait.input_value()
         btn('退出复看').click();glass.wait_for(state='hidden')
         assert page.evaluate('!rig.S.reviewing && rig.own()===rig.prev && !rig.events.length')
+        crafts(page,w,wait,glass,audio)
         page.evaluate("rig.S.d.combat={round:1,submitted:false};rig.emit('showcase')")
         assert not glass.count()
         page.evaluate("delete rig.S.d.combat;rig.S.d.beast_ambush={combat:{round:1}};rig.emit('showcase')")

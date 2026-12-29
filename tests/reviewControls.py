@@ -112,6 +112,20 @@ def check(page):
     assert field.input_value() == 'wr vf' and not film.count()
     assert page.locator('#battle-book').is_hidden()
     field.fill('')
+    # The offline stage stays accessible even when personal records exist.
+    # Trying a scene cannot replace the underlying list or disable its pace.
+    studio=page.locator('#shelf .film-studies')
+    launch=studio.get_by_role('button', name='百艺演练 · 离线演练')
+    rows=page.locator('#shelf .memory-jump')
+    size=rows.count()
+    assert size and studio.get_by_text('观摩七幕',exact=True).is_visible()
+    assert studio.evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    launch.tap()
+    ready.wait_for()
+    assert '1 / 16' in caption.inner_text() and picker.locator('option').count()==17
+    press('Escape')
+    no_receipt()
+    assert rows.count()==size and page.locator('#shelf .film-pace').is_visible()
     page.locator('#shelf .memory-jump').first.tap()
     ready.wait_for()
     assert film.locator('.film-return').is_hidden()

@@ -769,6 +769,18 @@ def hud(p):
         add(dock,'watch-action','最近行动')
         const by=id=>document.getElementById(id)
         by('region').textContent='演练场'
+        // A dock resize is allowed to reflow labels but never to erase an
+        // already matching backing surface (including the active battle).
+        for(const id of ['effects','souls','light']){
+          const canvas=by(id)
+          for(const dim of ['width','height']){
+            const d=Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype,dim)
+            Object.defineProperty(canvas,dim,{...d,set(value){
+              if(Number(value)===d.get.call(this))throw Error('redundant canvas reset '+id+'.'+dim)
+              d.set.call(this,value)
+            }})
+          }
+        }
         for(let i=0;i<3;i++)add(by('letters'),'line','演练消息')
         window.checkHud=target=>{
           const panel=by('shelf'),desk=by('playDesk')

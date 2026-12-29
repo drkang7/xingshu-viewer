@@ -1,7 +1,7 @@
 // Stage callouts live outside the drawing surface. The primary line stays
 // over the source, the consequence over its actual recipient. No frame can
 // steal focus or block the controls underneath.
-import {$,h,clamp} from './core.js'
+import {$,h,clamp,pic} from './core.js'
 import {itemPic} from './itemArt.js'
 import {actionWords,reading} from './theatreWords.js'
 
@@ -171,7 +171,10 @@ export class ScenePrint{
     const name=copy.actor?h('bdi','t-name',copy.actor):null
     const subject=copy.subject?h('bdi','t-noun',copy.subject):null
     const verb=h('strong','',copy.what)
-    const action=h('div','t-title',name,verb,subject)
+    // A completed site may be far away. Its seal belongs to the notice,
+    // never to an open patch of ground next to the person watching.
+    const seal=f.notice&&copy.site?pic(copy.site,'t-seal'):null
+    const action=h('div','t-title',seal,name,verb,subject)
     const detail=h('div','t-result',copy.detail)
     const prefix=copy.prefix?[h('div','t-chapter',copy.prefix)]:[]
     const n=this.title

@@ -2,7 +2,7 @@ import {asset} from './core.js'
 import {drawItem,itemInfo,warmItem} from './itemArt.js'
 import {frames} from './itemArtFrames.js'
 import {wardrobe} from './theatreWardrobe.js'
-import {pose,mix,env,unit,chain,phase} from './theatrePoses.js'
+import {pose,mix,env,unit,chain,phase,battleStep} from './theatrePoses.js'
 
 const {sin,cos,PI,hypot,atan2,abs,min,max,sqrt}=Math
 const clamp=(x,a,b)=>max(a,min(x,b))
@@ -110,7 +110,9 @@ function layer(s,outline,pivot,im=s.im){
   const density=min(1.6,im.naturalHeight/1000)
   const [x,y,w,h]=bounds(outline,density)
   const q=canvas(w,h)
-  const g=q.getContext('2d')
+  // Stencils are cut once and read throughout the shot. Leave the
+  // main stage accelerated without asking for a GPU target per fragment.
+  const g=q.getContext('2d',{willReadFrequently:true})
   g.scale(density,density);g.translate(-x,-y)
   g.save();g.clip(new Path2D(outline))
   const ratio=im.naturalHeight/1000
@@ -141,6 +143,19 @@ export function costumeArt(art){
   return w?[...new Set([art,w.source,w.upper,w.shoe?.[0],w.foldFrom,w.trance?.[0]].filter(Boolean))]:[art]
 }
 export function fitSuit(art){suit(art)}
+// The contact point of a slipper seen end-on is much closer to the
+// ankle than that of a side-on boot. Use the registered shoe outline.
+function measurements(w){
+  const faceAt=w.faceAt||w.neck
+  const headSize=w.headSize||clamp(163/(faceAt[1]-(w.headTop||0)),.93,1.16)
+  let toe=w.slipper?72:82
+  if(w.shoe){
+    const [,[ankle],size,,outline,flip]=w.shoe
+    const [x,,width]=bounds(outline,1)
+    toe=clamp((flip?ankle-x:x+width-ankle)*size-7,23,87)
+  }
+  return {faceAt,headSize,toe}
+}
 function suit(art){
   const w=Object.hasOwn(wardrobe,art)&&wardrobe[art]
   if(!w)return
@@ -149,7 +164,7 @@ function suit(art){
   const shoe=w.shoe&&asset(w.shoe[0]),fold=w.foldFrom?asset(w.foldFrom):im
   const closed=w.trance&&asset(w.trance[0])
   if(!im||!face||!fold||w.shoe&&!shoe||w.trance&&!closed)return
-  const s={...w,im,face:w.face||1}
+  const s={...w,...measurements(w),im,face:w.face||1}
   const colors=['ink','dim','mid','lit','pearl','gold','hairColor']
   w.palette.split(' ').forEach((color,i)=>s[colors[i]]='#'+color)
   const [x,y]=w.neck,[a,b,width]=w.waist
@@ -157,8 +172,6 @@ function suit(art){
   s.short=s.plate||w.style==='tunic'
   s.gown=w.style==='gown'
   s.heavy=w.style==='cloak'||s.plate
-  s.faceAt=w.faceAt||w.neck
-  const ly=s.faceAt[1]
   s.mask=layer(s,w.head,s.faceAt,face)
   if(w.lining){
     const g=s.mask.q.getContext('2d')
@@ -175,7 +188,6 @@ function suit(art){
   s.front=layer(s,w.coat,w.waist)
   s.seat=layer(s,w.fold,w.foldAt||w.waist,fold)
   s.train=layer(s,w.train,w.pivot||w.waist,w.nativeTrain?face:im)
-  s.headSize=w.headSize||clamp(163/(ly-(w.headTop||0)),.93,1.16)
   s.seam=atan2(a-x,b-y)
   s.bodySize=clamp(228/hypot(a-x,b-y),.88,1.32)
   s.drop=(w.fall||592)/(1000-b)
@@ -190,12 +202,12 @@ function suit(art){
   // A small unbroken piece of each actor's own embroidery for turned cuffs.
   const [fx,fy,fw,fh]=w.swatch||[a-width*.34,519,width*.68,172]
   s.fabric=canvas(fw,fh)
-  const g=s.fabric.getContext('2d'),m=im.naturalWidth*1000/im.naturalHeight
+  const g=s.fabric.getContext('2d',{willReadFrequently:true}),m=im.naturalWidth*1000/im.naturalHeight
   g.translate(300-fx,-fy);g.scale(s.face,1);g.drawImage(im,-m/2,0,m,1000)
   // Mirror the weave at each join. A broad fold keeps the same embroidery
   // density as a narrow cuff, even where the source was obscured by a prop.
   const repeat=canvas(s.fabric.width*2,s.fabric.height*2)
-  const pattern=repeat.getContext('2d')
+  const pattern=repeat.getContext('2d',{willReadFrequently:true})
   for(const u of [-1,1])for(const v of [-1,1]){
     pattern.setTransform(u,0,0,v,s.fabric.width,s.fabric.height)
     pattern.drawImage(s.fabric,0,0)
@@ -247,7 +259,7 @@ async function openSwatch(){
 function boot(s){
   if(s.boot)return s.boot
   if(!swatch){dressRoom();return null}
-  const q=canvas(245,388),g=q.getContext('2d')
+  const q=canvas(245,388),g=q.getContext('2d',{willReadFrequently:true})
   const d=g.createImageData(245,388),raw=d.data
   raw.set(swatch)
   const shades=[s.ink,s.dim,s.gown?s.mid:s.lit,s.gold].map(k=>[1,3,5].map(i=>parseInt(k.slice(i,i+2),16)))
@@ -260,8 +272,20 @@ function boot(s){
   g.putImageData(d,0,0)
   return s.boot=q
 }
+// The stepping solver owns the flat footprint. Under load pivot on the
+// ball of that foot, not the ankle. Only the rear leg needs a second solve.
+function raiseHeel(p,toe){
+  const [hip,knee,ankle]=p.tr
+  const shin=atan2(knee[0]-ankle[0],ankle[1]-knee[1])
+  const roll=min(.98,1.5*atan2(toe,42))*phase(shin,.615,1.671)*
+    (1-phase(p.rLift,0,58))*(1-phase(p.cross,0,.38))
+  if(roll<=0)return
+  const x=ankle[0]+toe*(1-cos(roll))+42*sin(roll)
+  const y=ankle[1]+42*(1-cos(roll))-toe*sin(roll)
+  p.heel={roll,leg:chain(hip,[x,y],249,255,-1)}
+}
 function foot(c,s,p,near){
-  const [thigh,knee,f]=near?p.lf:p.tr
+  const [thigh,knee,f]=near?p.lf:p.heel?.leg||p.tr
   const lift=near?p.fLift:p.rLift
   const leather=s.slipper?null:boot(s)
   c.save()
@@ -283,9 +307,8 @@ function foot(c,s,p,near){
   }
   c.restore()
   c.save();c.translate(...f)
-  // Zero lift means a level sole. A lifted heel rolls around the ankle
-  // without allowing the long toe to dip through the ground.
-  c.rotate(min(.53,lift*.0053)+p.cross*(near?.19:-.18))
+  const heel=near?0:p.heel?.roll||0
+  c.rotate(heel+min(.53,lift*.0053)+p.cross*(near?.19:-.18))
   if(s.pump){
     if(s.shoe[5])c.scale(-1,1)
     cel(c,s.pump,0,0,s.shoe[3],s.shoe[2])
@@ -456,7 +479,262 @@ function folded(c,s,p,open){
     c.restore()
   }
 }
-function face(c,s,p){
+// Attention is sampled after both actors and the optional first-person
+// hand have been posed. The action pose and every contact remain immutable.
+// The eye centres are already on the facing-right registration board. The
+// painting's own reflection is baked in before the actor turns on stage.
+export function eyeLine(a){
+  if(!a?.p||!a.s?.eyes?.length)return a?.face
+  const {p,s}=a,[cx,cy]=s.faceAt
+  const first=s.eyes[0],last=s.eyes.at(-1)
+  const x=((first[0]+last[0])*.5-cx)*s.headSize
+  const y=((first[1]+last[1])*.5-cy)*s.headSize
+  const turn=p.lean+p.head
+  return a.project([p.neck[0]+x*cos(turn)-y*sin(turn),p.neck[1]+x*sin(turn)+y*cos(turn)])
+}
+function bearing(a,eye,point){
+  if(!point||!eye)return 0
+  const x=(point.x-eye.x)*a.sign/a.h,y=(point.y-eye.y)/a.h
+  // A passing blade leaves the field of view. No turn through the back
+  // of the head and no flip when a point passes straight under the chin.
+  return phase(x,-.22,.137)*atan2(y,hypot(.316,max(0,x)))
+}
+const midpoint=(a,b,t=.5)=>({x:mix(a.x,b.x,t),y:mix(a.y,b.y,t)})
+const driftTo=(direction,limit)=>limit*Math.tanh(direction*1.13)
+const leaf=(u,a,b)=>sin(PI*phase(u,a,b))
+const emptyQty=n=>Number.isFinite(n)&&n<=0
+const emptyItem=x=>x&&(emptyQty(x.qty)||emptyQty(x.gained_qty))
+const received=b=>b.confirmed===true&&!b.failed&&!b.pending&&!b.rejected&&!emptyQty(b.quantity)
+const award=b=>received(b)&&b.prizes?.some(x=>x&&!emptyItem(x))
+
+// Pitch is the head's additional world-space angle. Lean and lift belong
+// to the shoulders, so a shrug cannot pull a settled gaze off the subject.
+function quietAttention(f,a,look,aim){
+  const {beat:b,u,h}=f,p=a.p
+  if(b.family==='train'&&p.action==='pages'&&(b.studyForm==='book'||b.mode==='forget')){
+    const close=b.mode==='forget'
+    const turn=t=>close?0:leaf(t,.299,.496)+.81*leaf(t,.541,.723)
+    const base=midpoint(a.hand,a.other,.46)
+    const page={x:base.x+a.sign*.012*h,y:base.y-.031*h}
+    const see=env(u,.064,.221,close?.57:.743,close?.752:.912)
+    const bow=env(u,.102,.269,close?.609:.758,close?.81:.967)
+    const lift=turn(u),follow=turn(u-.024)
+    look.cue='page'
+    look.pitch=bow*driftTo(aim(page),.133)-.033*follow
+    look.lid=.38*see-.139*lift
+    look.lean=.012*env(u,.189,.329,.681,.899)*bow
+    look.near=3.8*turn(u+.029)-1.9*bow
+    look.far=-2.6*turn(u-.025)
+    look.attend=.9*lift
+    look.tension=.14*see
+  }else if(b.family==='forge'&&p.action==='brew'){
+    // Follow the same rim and the same receiving palm as the furnace.
+    // A failed or unconfirmed batch never attracts a glance at a prize.
+    const got=!!award(b),take=got?env(u,.763,.835,.897,.981):0
+    const heat=env(u,.198,.337,.725,.829)
+    const bowl={x:f.home.x+.473*h*a.sign,y:f.home.y-.325*h}
+    const middle=unit((u-.731)/.124)
+    const hand=middle>=1?{...a.hand}:a.project([230,-650])
+    hand.y-=.025*h
+    const bead=midpoint(bowl,hand,middle)
+    bead.y-=4*.137*h*middle*(1-middle)
+    const arc=got?leaf(u,.731,.855):0
+    const follow=got?leaf(u,.739,.896):0
+    const empty=got?0:env(u,.804,.891,.936,1)
+    const carry=got?env(u,.831,.869,.912,.982):0
+    look.cue=got?'catch':'furnace'
+    look.pitch=.029*heat+take*driftTo(aim(bead),.057)-.079*follow+.014*carry-.088*empty
+    look.lean=.012*env(u,.242,.346,.443,.567)-.014*follow+.009*carry
+    look.near=4.6*arc-4.4*carry
+    look.far=4*env(u,.484,.572,.654,.717)-2.1*take
+    look.lid=.188*heat+.227*take-.183*arc
+    look.attend=got?env(u,.688,.741,.899,.942):0
+    look.tension=.279*heat-.098*carry
+  }else if((b.family==='gift'||b.family==='trade')&&f.target&&!['ground','heal','offer','cancel'].includes(b.mode)){
+    // A giver checks the receiver before letting go. The recipient
+    // starts slightly later and follows the parcel a little longer.
+    const x=f.actor,z=f.target
+    const incoming=b.tradeRecipient==='actor'||['receive','withdraw','npc_buy'].includes(b.mode)
+    const giver=a===(incoming?z:x)
+    const close=x.hidden||z.hidden
+    const accepted=received(b)&&b.tradeRecipient!==''&&!emptyItem(b.item)
+    const transfer=accepted?phase(u,close?.379:.469,close?.704:.596):0
+    const from={x:x.hand.x,y:x.hand.y-.384*h*(x.hidden?.289:.157)}
+    const to={x:z.hand.x,y:z.hand.y-.384*h*(z.hidden?.289:.157)}
+    const parcel=midpoint(from,to,incoming?1-transfer:transfer)
+    parcel.y-=h*(close?.38*transfer*(1-transfer):0)
+    const lower=giver?env(u,.131,.294,.438,.68):env(u,.205,.403,.683,.904)
+    const sight=giver?env(u,.083,.215,.413,.563):env(u,.133,.305,.608,.82)
+    const take=accepted?env(u,.447,.577,.614,.772):0
+    look.cue=giver?'give':'receive'
+    look.pitch=lower*driftTo(aim(parcel),giver?.122:.115)+take*(giver?-.027:.014)
+    look.lean=.012*lower*(giver?1:.53)
+    look.near=take*(giver?-4.3:3.8)
+    look.far=take*(giver?1.2:-2.2)
+    look.lid=.297*sight
+    look.attend=.87*take
+    look.tension=.123*lower-.11*take
+  }else if(b.family==='train'&&p.action==='circulate'||b.family==='forge'&&p.action==='separate'){
+    // One palm carries the motion, the other receives it. The visible eye
+    // goes first. Follow only a small fraction of the vertical separation.
+    const mode=p.action==='circulate'
+    const guide=mode?phase(u,.361,.621):env(u,.243,.425,.514,.705)
+    const pivot=midpoint(a.hand,a.other,mode?.23+.37*guide:.44-.24*guide)
+    const active=env(u,.12,.288,.754,.919)
+    look.cue='change'
+    const sight=aim(pivot)
+    look.pitch=active*(driftTo(sight,.087)-.037*guide-.18*(p.lean+p.head))
+    look.lid=active*(.081+.214*max(0,Math.tanh(1.38*sight)))
+    look.attend=.67*active
+    look.lean=.009*active*(1-2*guide)
+    look.near=active*(3.2-6*guide)
+    look.far=-look.near
+    look.tension=.18*active
+  }
+}
+
+function battleAttention(f,a,look,aim){
+  const {u,beat:b,actor:x,target:z}=f,p=a.p,front=f.guards?.[0]||z
+  const actor=a===x,other=actor?front:x
+  if(!other||b.aim||b.pending||b.timeout||['watch','rest','settle','fall','yield'].includes(p.action))return
+  const face=aim(eyeLine(other))
+  const pain=p.action==='recoil'&&b.hit?.18*p.pain:0
+  const side=p.lean+p.head+pain
+  const toward=env(u,.081,.246,.716,.934)
+  if(['escape','move'].includes(b.mode)){
+    // Keep looking at the other person through the step. Counterturn
+    // against the leaning chest rather than nodding on every footfall.
+    look.cue='withdraw'
+    look.pitch=clamp(driftTo(face,.137)-side*.56,-.093,.093)*toward
+    look.lid=.138*toward
+    look.near=(actor?3.6:1.9)*env(u,.103,.277,.494,.745)
+    look.tension=.318*toward
+    look.attend=.71*toward
+    return
+  }
+  const ranged=b.range==='far'||b.grip?.key==='bow'||b.weapon?.key==='bow'||['siphon','seize'].includes(b.mode)
+  const striking=x.p?.action==='sword'||x.p?.action==='spear'||x.cameraBlade
+  const exchange=striking||ranged||b.actorBeast
+  if(!exchange)return
+  if(actor){
+    const prepare=env(u,.07,.203,.307,.464)
+    const point=aim(front.wild?front.face:front.chest||front.face)
+    const recover=env(u,.564,.718,.813,.966)
+    look.cue='aim'
+    look.pitch=(driftTo(point,.122)-side*.36)*toward+.017*prepare-.022*recover
+    look.lean=ranged?0:-.012*env(u,.151,.26,.312,.42)
+    look.near=3.1*prepare
+    look.far=-2.7*prepare
+    look.attend=env(u,.174,.326,.577,.702)
+    look.lid=.204*prepare+.131*env(u,.391,.475,.528,.713)
+    look.tension=.386*prepare+.365*env(u,.329,.46,.56,.796)
+    return
+  }
+  const contact=a===front,impact=contact&&b.hit
+  const hurt=p.action==='recoil'&&b.hit
+  const block=impact&&(b.blocked||a.role==='defender')
+  const close=contact&&!ranged&&striking&&x.tip&&!b.actorBeast
+  const chase=close?env(u,.292,.427,hurt?.432:block?.521:.611,hurt?.526:block?.712:.815):0
+  let eye=face,trace=face
+  if(chase){
+    // Short, causal taps in elapsed time, not a persistent spring. The
+    // near hand may have been solved by the first-person camera this frame.
+    const seconds=clamp((f.duration||b.duration||1450)/1000,.72,3.2)
+    const past=dt=>aim(f.sample?.(max(0,u-dt/seconds))?.tip||x.tip)
+    eye=aim(x.tip)
+    trace=eye*.14+past(.048)*.51+past(.105)*.35
+  }
+  const base=clamp(driftTo(face,.104)-side*.26,-.047,.047)
+  const observe=mix(base,driftTo(trace,.148),chase)
+  const curl=env(u,.314,.446,.495,.684)
+  const guard=block?env(u,.482,.534,.564,.705):0
+  const delayed=b.defenders?.length?.041:0
+  const t=unit((u-delayed)/(1-delayed))
+  const jolt=hurt?env(t,.505,.561,.592,.683):0
+  // Absorb the blow with the shoulder, then the neck. Replace only the
+  // pain offset of the authored head, never the held contact or spine.
+  const recoil=hurt?env(t,.504,.588,.645,.812):0
+  const regain=hurt?env(t,.598,.703,.752,.879):0
+  look.cue=hurt?'hit':block?'guard':close?'point':'watch'
+  look.pitch=observe*toward+pain-.156*recoil+.036*regain+.028*guard
+  look.lean=-.01*curl-.01*guard-.008*jolt
+  look.near=4.6*curl+3.2*guard+3.3*jolt-3.1*regain
+  look.far=2.1*curl-3.6*jolt
+  look.lid=.128*curl+.207*max(0,eye)*chase+.17*guard+.29*regain
+  look.attend=env(u,.24,.362,.689,.811)
+  look.squeeze=guard*.268
+  look.tension=.295*curl+.54*jolt+.221*regain
+  if(hurt)look.blink=env(t,.507,.545,.575,.649)
+}
+export function attentionFor(f,a,offense=true){
+  const b=f?.beat,p=a?.p
+  if(!p||!a.s||!b||a.hidden||a.role==='reserve'||f.notice||f.calm||b.rejected||b.pending||b.timeout||
+     b.family==='letter'||b.family==='move'||p.cross||p.action==='drink'||p.action==='fall')return
+  if(a!==f.actor&&a!==f.target&&!f.guards?.includes(a))return
+  if(b.family==='battle'&&!offense&&b.mode!=='escape'&&b.mode!=='move')return
+  const eye=eyeLine(a),aim=point=>bearing(a,eye,point)
+  const look={pitch:0,lean:0,near:0,far:0,lid:0,tension:0,squeeze:0,attend:0}
+  if(b.family==='battle')battleAttention(f,a,look,aim)
+  else quietAttention(f,a,look,aim)
+  if(!look.cue)return
+  const blend=env(f.u,.02,.113,.89,.987)*(1-(p.resting||0))
+  for(const k of ['pitch','lean','near','far','tension','attend','squeeze'])look[k]*=blend
+  look.pitch=clamp(look.pitch,-.142,.142)
+  look.lid=clamp(look.lid*blend,0,.43)
+  return look
+}
+export function directAttention(f,offense=true){
+  for(const a of f.cast||[])if(a.p)a.attention=attentionFor(f,a,offense)
+}
+
+// Repose only the drawing copy. The face, shoulder yoke and hair stay
+// rigid. A shoulder that is already extended yields no extra reach.
+export function attentionPose(p,look){
+  if(!look)return p
+  const angle=p.lean+look.lean,[x,y]=p.hip
+  const shoulders=[x+259*sin(angle),y-259*cos(angle)]
+  const neck=[x+296*sin(angle),y-296*cos(angle)]
+  const lift=(arm,dy,len,palm)=>{
+    const [root,elbow,wrist]=arm
+    const bend=abs(delta(slope(elbow,wrist),slope(wrist,palm)))
+    const r=hypot(root[0]-wrist[0],root[1]-wrist[1])
+    const slack=min(len+155-r,r-(len-155))
+    const k=phase(slack,.2,19)*phase(.69-bend,0,.123)
+    if(!k)return arm
+    const dx=shoulders[0]-p.shoulders[0]
+    const rise=shoulders[1]-p.shoulders[1]-dy
+    const distance=hypot(dx,rise)
+    if(distance<1e-6)return arm
+    const f=min(k,.72*slack/distance)
+    const origin=[root[0]+f*dx,root[1]+f*rise]
+    return chain(origin,wrist,len,155,1)
+  }
+  return {...p,attention:look,lean:angle,head:p.head+look.pitch-look.lean,shoulders,neck,
+    near:lift(p.near,look.near,177,p.grasp),far:lift(p.far,look.far,174,p.other)}
+}
+
+// A narrow upper lid shades the existing iris, never a second painted
+// pupil. The contour disappears smoothly below the useful display size.
+function glance(c,s,p,h,k,blink){
+  const look=p.attention
+  if(!look||!s.eyes||blink>=1)return
+  const pressure=unit(look.lid+look.squeeze)
+  if(!pressure)return
+  for(const [ex,ey,r,tilt] of s.eyes){
+    const detail=phase(r*2*k*h/1000,1.85,5.4)
+    if(!detail)continue
+    c.save();c.translate(ex,ey);c.rotate(tilt)
+    c.globalAlpha*=detail*(1-blink)*phase(pressure,0,.19)
+    const hue=s.mouth?['#c27980','#fed1ca']:s.gown?['#9e574a','#f6c3ab']:['#78423b','#d9a188']
+    const y=(-1.05+1.72*pressure)*r
+    const edge='M-'+r+' 0Q0 '+y+' '+r+' 0'
+    path(c,edge+'Q0 -'+1.12*r+' -'+r+' 0Z',grad(c,0,-r*.67,0,0,...hue))
+    path(c,edge,null,s.mouth?'#502542':'#402529',r*(.142+.087*unit(look.tension)))
+    c.restore()
+  }
+}
+
+function face(c,s,p,h){
   const [x,y]=p.neck,a=p.lean+p.head
   const k=s.headSize
   const still=s.resting?phase(p.cross,.26,.53):0
@@ -472,9 +750,12 @@ function face(c,s,p){
     if(still===1)return
   }
   if(!s.eyes&&!s.mouth)return
-  const blink=max(p.pain,p.cross,env((p.clock+1.046+(s.neck[0]%29)*.071)%3.71,1.912,1.974,2.006,2.089))
-  const focus=max(p.pain,p.cross,p.combat?.94:p.action==='drink'?p.stance:p.stance*.36)
-  if(!blink&&!focus)return
+  const look=p.attention
+  const natural=env((p.clock+1.046+(s.neck[0]%29)*.071)%3.71,1.912,1.974,2.006,2.089)
+  const blink=max(look?.blink??p.pain,p.cross,natural*(1-(look?.attend||0)))
+  const focus=unit(max(p.pain,p.cross,p.combat?.94-.22*(look?.attend||0)+.18*(look?.tension||0):
+    p.action==='drink'?p.stance:p.stance*.36+.26*(look?.tension||0)))
+  if(!blink&&!focus&&!look)return
   c.save();c.translate(x,y);c.rotate(a);c.scale(k,k);c.translate(-s.faceAt[0],-s.faceAt[1])
   c.globalAlpha*=1-still
   if(s.mouth&&focus){
@@ -488,6 +769,7 @@ function face(c,s,p){
     path(c,'M-2 1L3 1',null,'#fff2e7',1.05)
     c.restore()
   }
+  glance(c,s,p,h,k,blink)
   if(blink&&s.eyes)for(const [ex,ey,r,tilt] of s.eyes){
     c.save();c.translate(ex,ey);c.rotate(tilt)
     c.globalAlpha*=blink
@@ -561,12 +843,16 @@ function fingers(c,s,p,front,closed){
   const border=shade?s.ink:'#9e5f55'
   path(c,'M-26 -13Q-16 -11 -5 -16Q9 -20 15 -10L18 10Q12 19 -4 16L-26 13Z',color,border,1.7)
   if(closed){
-    c.rotate(.35*sin(p.angle-a))
+    const loose=front?0:p.loose||0
+    c.rotate(.35*sin(p.angle-a)*(1-loose))
     for(let i=0;i<4;i++){
-      c.save();c.translate(-12+i*8,-5+.96*i);c.rotate(-.13)
-      dot(c,1,6,5.4,14-i*.91,color,border,1.1)
+      const uncurl=loose?phase(loose,i*.074,.77+i*.074):0
+      c.save();c.translate(mix(-12+i*8,10,uncurl),mix(-5+.96*i,10-6.5*i,uncurl))
+      c.rotate(-.13-uncurl*(1.27+i*.079))
+      dot(c,1,6+uncurl*4,5.4-uncurl*1.55,14-i*.91,color,border,1.1)
       c.restore()
     }
+    if(loose){c.translate(-11,-9);c.rotate(-.53*loose);c.translate(11,9)}
     path(c,'M-18 -6Q-17 -22 -3 -20L9 -15Q12 -9 7 -7L-3 -11L-11 -4',color,border,1.3)
   }else{
     const soft=p.relax||0
@@ -659,8 +945,22 @@ function reachTo(p,front,target,weight=1,tilt){
     const rest=slope(p[which][2],p[end])
     const a=rest+delta(rest,tilt)*weight
     const wrist=point(goal,a,-palm)
-    p[which]=chain(root,wrist,length,155,1)
-    p[end]=point(p[which][2],a,palm)
+    const arm=chain(root,wrist,length,155,1)
+    const bend=delta(slope(arm[1],arm[2]),a)
+    const limit=.69
+    if(abs(bend)<=limit){
+      p[which]=arm
+      p[end]=point(arm[2],a,palm)
+    }else{
+      // The palm is a short third link. At the wrist limit combine it
+      // with the forearm, solve once, then recover the two rigid links.
+      const turn=clamp(bend,-limit,limit)
+      const dx=155+palm*cos(turn),dy=palm*sin(turn)
+      const [base,elbow,tip]=chain(root,goal,length,hypot(dx,dy),1)
+      const axis=slope(elbow,tip)-atan2(dy,dx)
+      p[which]=[base,elbow,point(elbow,axis,155)]
+      p[end]=tip
+    }
   }else{
     const [base,elbow,tip]=chain(root,goal,length,155+palm,1)
     p[which]=[base,elbow,along(elbow,tip,155/(155+palm))]
@@ -679,12 +979,18 @@ function nock(p,u,role,tip){
   p.arrow=387
   p.nocked=role==='actor'&&u<.37
   if(role==='actor'){
-    const hold=env(u,.023,.331,.37,.603)
-    const release=phase(u,.37,.445)*(1-phase(u,.505,.668))
-    const aim=point(p.grasp,p.angle,-68-137*hold)
-    const wish=along(aim,[x+71,y+31],release)
-    reachTo(p,false,wish,1-phase(u,.498,.701))
-    p.twoHands=u<.394
+    // Turn the draw shoulder towards the string. Keep the fingers on the
+    // nock until release, then settle the elbow clear of the shoulder.
+    const set=env(u,.059,.293,.491,.723)
+    const release=phase(u,.37,.512)
+    const grip=point(p.grasp,p.angle,-68-137*phase(u,.023,.331))
+    const wish=along(grip,[x+87,y+44],release)
+    const shoulder=p.far[0]
+    shoulder[0]-=63*set
+    shoulder[1]-=36*set
+    reachTo(p,false,wish,1-phase(u,.513,.736))
+    p.loose=phase(u,.37,.426)
+    p.twoHands=true
   }
 }
 
@@ -708,9 +1014,83 @@ function windup(p,u){
   reachTo(p,false,[x+142-recoil*37,y+172+recoil*59],brace,.68)
   p.angle=key(p.mount?.key==='pickaxe'?-.495:-.827,-2.012,.022,-1.579)
 }
+// Plan the extra push from the gap remaining at impact. The ordinary
+// step already closes most of that gap. Never add it a second time.
+function brace(p,b,tip,length,u){
+  const press=env(u,.343,.496,.531,.713)
+  if(!press)return
+  const {travel,role,clock}=p
+  const remaining=(travel-battleStep(b,u,role,travel).dx)*1000
+  const at=clock+(.5-u)*(b.duration||1450)/1000
+  const [sx,sy]=pose(b,.5,role,at,travel).near[0]
+  const dx=tip[0]-remaining-sx,dy=tip[1]-sy,r=hypot(dx,dy)
+  const push=press*clamp(r-length-341,0,116)
+  if(!push)return
+  const tilt=.00138*push*dx/r,turn=p.lean+tilt
+  // Share the reach between hip and spine. The shoulder moves by
+  // exactly the requested distance, with the ankles still in place.
+  const ds=sin(turn)-sin(p.lean),dc=cos(turn)-cos(p.lean)
+  const x=p.hip[0]+push*dx/r-259*ds+45*dc
+  const y=p.hip[1]+push*dy/r+259*dc+45*ds
+  p.head-=.64*tilt
+  plant(p,x,y,turn,p.lf[2][0],p.tr[2][0])
+  p.grasp=palmEnd(p.near);p.other=palmEnd(p.far)
+}
+// The blade moves from the loaded wrist to the actual stop. A second
+// ease on top of the authored swing would send a long point past a close
+// target, back to contact, then through it again on the rebound.
+function strike(p,b,tip,length,u){
+  brace(p,b,tip,length,u)
+  const [start,ax,ay,angle]=p.loaded
+  const thrust=p.action==='spear',checked=b.blocked||b.defenders?.length
+  const recovery=thrust?(checked?.686:.747):(checked?.648:.706)
+  if(u<start||u>=recovery)return
+  const base=p.near[0],[x,y]=base
+  const dx=tip[0]-x,dy=tip[1]-y,r=max(1,hypot(dx,dy))
+  const axis=atan2(dy,dx)
+  // At short range bring the butt down past the shoulder. This keeps
+  // both elbows bent and clear of the singularity at the shoulder joint.
+  const room=phase(length+196-r,0,166)
+  const cone=Math.acos(clamp((r*r+length*length-349*349)/(2*r*length),-1,1))
+  const ray=axis+clamp(.029-.397*room,-cone,cone)
+  const end=point(tip,ray,-length)
+  let grip
+  if(u<.498){
+    const origin=palmEnd(chain(base,[x+ax,y+ay],177,155,1))
+    const t=unit((u-start)/(.498-start)),drive=t*t*(2.2-1.2*t)
+    p.angle=mix(angle,ray,drive)
+    if(thrust){
+      // Drive a spear tip along the line of the thrust. Solve the hand
+      // behind it so the shaft never changes length as it levels.
+      const edge=point(origin,angle,length)
+      edge[0]=min(edge[0],tip[0]-63*phase(t,0,.481))
+      grip=point(along(edge,tip,drive),p.angle,-length)
+    }else{
+      // A slash leads with the hand and finishes on the edge. Round the
+      // forward extent of the arc as the blade crosses the target plane.
+      const startAngle=slope(base,origin)
+      const endAngle=axis+atan2(length*sin(axis-ray),r-length*cos(axis-ray))
+      const lead=phase(t,0,.947)
+      const radius=mix(hypot(origin[0]-x,origin[1]-y),min(349,hypot(end[0]-x,end[1]-y)),lead)
+      grip=point(base,mix(startAngle,endAngle,lead),radius)
+      const margin=24*sin(PI*phase(t,.664,1))
+      const over=grip[0]+length*cos(p.angle)-tip[0]
+      grip[0]-=.5*(over+hypot(over,margin))*phase(t,.752,.933)
+    }
+  }else{
+    // Leave the hit pose intact through the stop. A checked weapon kicks
+    // back first, while a clean cut follows through before the elbow folds.
+    const fall=phase(u,.518,checked?.601:.657),release=phase(u,.518,recovery)
+    const kick=sin(PI*release),turn=sin(PI*fall)
+    grip=along(end,p.grasp,release)
+    grip[0]-=(checked?62:(thrust?47:26)+61*room)*kick
+    if(checked)grip[0]-=turn*max(0,sin(ray))*104
+    grip[1]+=kick*(checked?29:14)
+    p.angle=mix(ray,p.angle,fall)+(checked?-.28:thrust?0:.169)*turn
+  }
+  reachTo(p,true,grip)
+}
 // Pick a rigid working angle inside the cone that the arm can reach.
-// Interpolate to the contact pose only for a recorded strike. Misses, the
-// chamber and the follow-through keep the authored weapon arc.
 function mount(p,b,kind,u,tip){
   const key=p.mount?.key
   const pole=longArms.includes(key),maul=heavy.includes(key)
@@ -721,10 +1101,10 @@ function mount(p,b,kind,u,tip){
   p.reach=brush?-length:length
   if(hammer)windup(p,u)
   p.angle+=pitch
-  const hit=b.hit||b.blocked||b.defenders?.length
   const weight=!tip?0:hammer?env(u,.407,.476,.501,.568)+env(u,.704,.755,.85,.96):
-    brush?env(u,.137,.256,.687,.822):hit&&['sword','spear'].includes(p.action)?env(u,.42,.498,.518,.59):0
-  if(weight){
+    brush?env(u,.137,.256,.687,.822):0
+  if(tip&&p.loaded)strike(p,b,tip,length,u)
+  else if(weight){
     // Rebound from the surface, then gather the tool back towards the hip.
     const bounce=hammer?env(u,.489,.537,.554,.598)+env(u,.767,.824,.889,.974):0
     if(bounce)tip=[tip[0]-64*bounce,tip[1]-110*bounce]
@@ -732,7 +1112,7 @@ function mount(p,b,kind,u,tip){
     const dx=tip[0]-x,dy=tip[1]-y,r=max(1,hypot(dx,dy))
     const axis=atan2(dy,dx)
     const cone=Math.acos(clamp((r*r+length*length-349*349)/(2*r*length),-1,1))
-    const wanted=hammer?pitch-.28*bounce:brush?1.36:axis+.029
+    const wanted=hammer?pitch-.28*bounce:1.36
     const ray=axis+clamp(delta(axis,wanted),-cone,cone)
     reachTo(p,true,point(tip,ray,-length),weight)
     p.angle+=delta(p.angle,ray-reverse)*weight
@@ -767,10 +1147,15 @@ function gestures(p,s,b,u,role){
     const y=p.neck[1]+cos(angle)*dy+sin(angle)*dx
     reachTo(p,true,[x+14,y+18],env(u,.24,.46,.585,.759),-.91)
   }else if(act==='brew'){
-    const feed=env(u,.27,.397,.447,.537)+env(u,.612,.692,.734,.797)
-    reachTo(p,true,[320,-520],feed,.19)
-    reachTo(p,true,[230,-650],env(u,.753,.855,.916,.986),-.11)
-    reachTo(p,false,p.other,p.pour,.17)
+    // Shift the weight before the second offering. Scoop the returning
+    // bead into the palm in one arc while the far hand clears the catch.
+    const feed=env(u,.27,.397,.437,.551)+env(u,.578,.691,.91,1)
+    const receive=phase(u,.735,.855)
+    const arc=sin(receive*PI)
+    reachTo(p,true,[320-90*receive+23*arc,-520-130*receive-20*arc],feed,.19-.3*receive)
+    const clear=env(u,.874,.94,.969,1)
+    const rest=[p.other[0]-15*clear,p.other[1]-64*clear]
+    reachTo(p,false,rest,p.pour,.17)
   }else if(act==='gather'){
     reachTo(p,true,[260,-195],env(u,.245,.461,.51,.676),.73)
   }else if(act==='pages'){
@@ -807,7 +1192,7 @@ function settle(p,b,u){
   p.fLift=sin(left*PI)*48
   p.rLift=sin(right*PI)*41
   const delivery=['trade','gift'].includes(b.family)
-  const feed=p.action==='brew'?env(u,.27,.39,.44,.54)+env(u,.63,.69,.736,.808):0
+  const feed=p.action==='brew'?env(u,.27,.39,.44,.54)+env(u,.577,.675,.736,.808):0
   const writing=p.action==='engrave'
   const shift=delivery?env(u,.16,.402,.65,.86)*27:writing?env(u,.08,.245,.712,.858)*30:feed*49+left*11
   const [hx,hy]=p.hip
@@ -821,26 +1206,24 @@ function settle(p,b,u){
 }
 // The two short samples give drawing-order-independent follow-through.
 // A replay can seek directly to any frame; no mutable spring state to reset.
-function clothMotion(p){
-  const {beat:b,u,role,travel}=p
+export function clothMotion(s,p){
+  const {beat:b,u,role,travel,resting,target}=p
   const duration=clamp((b.duration||1450)/1000,.72,3.2)
+  const follow=target&&p.loaded&&travel
+  const stride=t=>battleStep(b,t,role,travel).dx*1000
   const before=dt=>{
     const time=max(0,u-dt/duration)
-    const sample=pose(b,time,role,p.clock-dt,travel)
-    if(p.action==='hammer'){
-      settle(sample,b,time)
-      sample.grasp=palmEnd(sample.near);sample.other=palmEnd(sample.far)
-      sample.mount=p.mount
-      mount(sample,b,'hammer',time,p.target)
-    }
-    return sample
+    // Compare like with like. Raw keyframes omit the working stance,
+    // grip and wrist limits and would tug even a stationary sleeve.
+    const aim=follow?[target[0]+stride(u)-stride(time),target[1]]:target
+    return articulate(s,b,time,role,p.clock-(u-time)*duration,travel,resting,aim)
   }
   const last=before(.065),old=before(.128)
   const dx=(p.neck[0]-old.neck[0])/341
-  p.drag=clamp(last.wind*.53+old.wind*.27+p.wind*.2+dx,-.5,1.03)
-  p.drape=clamp(last.wind*.65+p.wind*.22+old.wind*.13+dx*.42,-.44,.91)
+  const drag=clamp(last.wind*.53+old.wind*.27+p.wind*.2+dx,-.5,1.03)
+  const drape=clamp(last.wind*.65+p.wind*.22+old.wind*.13+dx*.42,-.44,.91)
   const lag=arm=>clamp((p[arm][2][0]-last[arm][2][0]+(p[arm][1][0]-old[arm][1][0])*.33)/275,-.91,.91)
-  p.nearDrag=lag('near');p.farDrag=lag('far')
+  return {drag,drape,nearDrag:lag('near'),farDrag:lag('far')}
 }
 
 // Opening and closing frames return to the actual painted stance. Interpolate
@@ -865,10 +1248,13 @@ function stand(p,s,resting){
   p.rLift=p.rLift*(1-right)+sin(right*PI)*min(25,abs(foot-wide-p.tr[2][0])*.37)
   const aim=cy-1000+(s.headSize-1)*cy*.41+296*cos(lean)
   const height=mix(p.hip[1],aim,k)
+  p.head=mix(p.head,-lean,k)
+  plant(p,x,height,turn,front,rear)
+}
+function plant(p,x,height,turn,front,rear){
   const y=max(height,-47-p.fLift-sqrt(max(0,501**2-(front-x-36)**2)),
     -38-p.rLift-sqrt(max(0,503**2-(rear-x+36)**2)))
   p.hip=[x,y]
-  p.head=mix(p.head,-lean,k)
   p.lean=turn
   const sx=x+sin(turn)*259,sy=y-cos(turn)*259
   p.shoulders=[sx,sy]
@@ -880,25 +1266,32 @@ function stand(p,s,resting){
   p.lf=chain([x+36,y+5],[front,-42-p.fLift],252,250,-1)
   p.tr=chain([x-36,y-4],[rear,-42-p.rLift],249,255,-1)
 }
-export function dancerPosition(art,x,y,h,sign,beat,u,role='actor',t=0,contact,travel=0,resting=0){
-  const s=suit(art)
-  if(!s||!(h>0))return null
-  const low=beat.family==='use'&&['array','refuel','trap'].includes(beat.mode)
-  const b=low?{...beat,mode:'trap'}:beat
+function articulate(s,b,u,role,t,travel,resting,target){
   const p=pose(b,u,role,t,travel)
-  const scale=h/1000,kind=prop(p,b,role)
-  const project=([l,r])=>({x:x+l*scale*sign,y:y+r*scale})
-  Object.assign(p,{beat:b,role,u,travel})
+  const kind=prop(p,b,role)
+  Object.assign(p,{beat:b,role,u,travel,resting,target,kind})
   settle(p,b,u)
   stand(p,s,resting)
   p.mount=role==='recipient'?b.replyGrip:b.grip
   p.grasp=palmEnd(p.near);p.other=palmEnd(p.far)
   p.reach=0
-  const target=contact&&[(contact.x-x)*sign/scale,(contact.y-y)/scale]
-  p.target=target
   if(kind==='bow')nock(p,u,role,target)
   else if(kind)mount(p,b,kind,u,target)
   else gestures(p,s,b,u,role)
+  return p
+}
+// All positions and contacts can be sampled without loading any artwork.
+export function dancerFrame(s,x,y,h,sign,beat,u,role='actor',t=0,contact,travel=0,resting=0){
+  if(!s||!(h>0))return null
+  if(!s.toe)s={...s,...measurements(s)}
+  const low=beat.family==='use'&&['array','refuel','trap'].includes(beat.mode)
+  const b=low?{...beat,mode:'trap'}:beat
+  const scale=h/1000
+  const project=([l,r])=>({x:x+l*scale*sign,y:y+r*scale})
+  const target=contact&&[(contact.x-x)*sign/scale,(contact.y-y)/scale]
+  const p=articulate(s,b,u,role,t,travel,resting,target)
+  raiseHeel(p,s.toe)
+  const kind=p.kind
   const tip=project(point(p.grasp,p.angle,kind==='bow'?p.arrow-p.draw:p.reach))
   const face=project([p.neck[0]+11,p.neck[1]-58])
   const a={s,p,x,y,h,kind,sign,scale,hand:project(p.grasp),other:project(p.other),tip,face,
@@ -906,9 +1299,13 @@ export function dancerPosition(art,x,y,h,sign,beat,u,role='actor',t=0,contact,tr
   if(kind==='bow'){a.arrow=p.arrow*scale;a.bowAngle=p.angle}
   return a
 }
+export function dancerPosition(art,...args){
+  return dancerFrame(suit(art),...args)
+}
 export function drawDancer(c,actor){
-  const {s,p,kind,x,y,sign,scale}=actor
-  clothMotion(p)
+  const {s,p:base,kind,x,y,sign,scale}=actor
+  Object.assign(base,clothMotion(s,base))
+  const p=attentionPose(base,actor.attention)
   c.save();c.translate(x,y);c.scale(scale*sign,scale)
   c.lineCap='round';c.lineJoin='round';c.imageSmoothingQuality='medium'
   c.save()
@@ -922,7 +1319,7 @@ export function drawDancer(c,actor){
   if(p.cross<.76)foot(c,s,p,true)
   torso(c,s,p)
   skirt(c,s,p)
-  face(c,s,p)
+  face(c,s,p,actor.h)
   robe(c,s,p,true)
   c.restore()
   if(kind)tool(c,p,s,kind)

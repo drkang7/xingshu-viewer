@@ -57,6 +57,18 @@ function filmMotion(action){
 // the object renderer samples at the point of release.
 function openPalm(b,u){
   if(!b||b.rejected||b.timeout)return
+  if(b.studyForm==='energy'||b.family==='use'&&['store','withdraw','charge'].includes(b.intent)){
+    const inward=b.intent==='withdraw'||b.studyForm==='energy'
+    const reach=env(u,.082,.341,.469,.87),draw=env(u,.321,.688,.737,.947)
+    return {extend:.152*reach+(inward?-.063:.154)*draw,roll:.105*reach+(inward?-.155:.056)*draw,
+      curl:.069*reach+(inward?-.182:.098)*draw,pull:inward?.106*draw:.022*reach}
+  }
+  if(b.intent==='plant'||b.family==='gift'&&b.mode==='ground'||b.family==='harvest'&&['array','retrieve'].includes(b.mode)){
+    const set=b.intent==='plant'||b.mode==='ground',reach=env(u,.068,.371,.513,.872)
+    const turn=env(u,.233,.459,.566,.788),leave=env(u,.48,.614,.748,.953)
+    return {extend:.21*reach-.064*leave,roll:-.178*turn+.062*leave,
+      curl:(set?-.055:.053)*reach+(set?.196:-.181)*leave,pull:.08*leave}
+  }
   if(b.family==='train'){
     if(b.mode==='equip'){
       const give=env(u,.09,.31,.381,.689)
@@ -80,6 +92,10 @@ function openPalm(b,u){
       return {extend:.148*spread+.036*page,roll:-.07*spread+.075*page,
         curl:.027*spread-.064*page,pull:.014*page}
     }
+  }
+  if(b.family==='forge'&&b.mode==='ready'){
+    const support=env(u,.132,.302,.72,.906),open=env(u,.273,.486,.519,.687)
+    return {extend:.162*support,roll:-.028*support,curl:.064*support+.075*open,pull:.008*open}
   }
   if(b.family==='forge'&&b.mode==='refine'){
     const drop=env(u,.065,.213,.239,.354),rise=env(u,.219,.433,.483,.673)
