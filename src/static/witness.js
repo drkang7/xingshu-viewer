@@ -89,7 +89,7 @@ function detailChange(previous,before){
     !e.failed&&!e.pending&&e.path===path&&Date.now()-at(e)<4200&&(!act||(e.body?.action||e.body?.mode)===act))
   const report=eventRound(d),prior=eventRound(previous)
   if(report&&JSON.stringify(report)!==JSON.stringify(prior)){
-    const combat_id=report.combat_id||d.combat?.id||previous?.combat?.id
+    const combat_id=report.combat_id||report.id||d.combat?.id||previous?.combat?.id
     observe('battle_round','回合结算','fight','round',report.summary||('第 '+(report.round??'—')+' 轮 · 交锋回执'),{round_report:report,combat_id})
   }
   if(!covered('move')&&(previous?.zone?.id!==d.zone?.id||previous?.zone?.inside!==d.zone?.inside)){
@@ -134,7 +134,7 @@ const rail=btn('watch-action','查看本人的行动',()=>{
 rail.id='watch-action'
 rail.hidden=true
 const badge=h('span','track-seal'),line=h('b',''),time=h('small','')
-rail.append(badge,h('span','track-info',line,time))
+rail.replaceChildren(badge,h('span','track-info',line,time))
 function timeleft(v,until){
   const base=S.playing?pilot.current()?.updated:S.readAt
   if(!(until||base&&v!=null&&Number.isFinite(+v)))return ''
@@ -201,7 +201,7 @@ async function journal(){
       if(typeof r.guarding==='boolean')result.guarding=r.guarding
       const kind=result.outcome||r.path+(r.mode?'_'+r.mode:'')
       const ev={...r,actor_id:id,kind,source:'journal',at:stampCN(r.observed),body:{mode:r.mode},result}
-      if(now&&!other)playNow.push(ev)
+      if(now&&!other&&!(r.path==='fight'&&r.abstract))playNow.push(ev)
       else archive.push(ev)
     }
     if(archive.length)events(archive,false)

@@ -1,6 +1,7 @@
 import {$,S,h,btn,on,emit,icon,src,limit,plain,where,ugc} from './core.js'
 import {pilot} from './pilot.js'
 import {attachTrace} from './tracePanel.js'
+import {attachBattles} from './battleBook.js'
 import {attachWatch} from './witness.js'
 import {peek,inspect} from './data.js'
 import './roles.js'
@@ -26,7 +27,7 @@ function redraw(){
 dock.append(role,launch)
 if($('soul-switch'))dock.insertBefore($('soul-switch'),role)
 document.body.append(dock)
-attachWatch(dock);attachTrace(dock)
+attachWatch(dock);attachTrace(dock);attachBattles(dock)
 for(const type of ['ready','pilot','status','reset'])on(type,redraw)
 redraw()
 const viewer=h('dialog','paint-preview')

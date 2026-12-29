@@ -134,7 +134,7 @@ async function show(n){
   }else{
     title.textContent='回看  '+count+limit(journalTitle(e)||e.summary||e.kind,25)
     detail.textContent=e.summary&&e.summary!==journalTitle(e)?limit(e.summary,110):''
-    meta.textContent=[stamp(e.created_at||e.at),e.zone_id?where(e.zone_id):'地点未载',sourceName(e)].filter(Boolean).join(' · ')
+    meta.textContent=[stamp(e.created_at||e.at),e.recordedPlace||(e.zone_id?where(e.zone_id):'地点未载'),sourceName(e)].filter(Boolean).join(' · ')
   }
   busy.hidden=false;busy.textContent='正在布景…'
   progress.disabled=toggle.disabled=prevFrame.disabled=nextFrame.disabled=true
@@ -187,6 +187,7 @@ function start(list,offline=false){
   show(0)
 }
 on('showcase',()=>start(sevenScenes(),true))
+on('roundReview',list=>start(list))
 theater.addEventListener('click',()=>{if(!toggle.disabled)toggle.click()})
 progress.addEventListener('input',()=>{pause();draw(+progress.value)})
 glass.addEventListener('cancel',e=>{e.preventDefault();finish()})

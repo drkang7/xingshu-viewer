@@ -196,6 +196,7 @@ function navigation(){
 function keys(e){
   if(S.playOpen||S.rolesOpen||S.postOpen||document.querySelector('dialog[open]')||document.body.classList.contains('sp-active'))return
   if(document.querySelector('.wardrobe[open],.sp-login[open]')||S.gallery||e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return
+  if(e.key==='Escape'&&document.querySelector('#battle-book:not([hidden])')){emit('battleClose');return}
   if(e.key==='Escape'){
     if(S.clean){clean();return}
     if(popup){closePop();return}
@@ -217,6 +218,7 @@ function keys(e){
   }
   if(S.clean)return
   if(S.guest&&'CBKIOJGDPU'.includes(key))return
+  if(key==='W'&&!S.guest){emit('battleBook');return}
   if(key==='M'){go('map');return}
   if(key==='C'){emit('openChat');return}
   if(key==='T'){emit('closeAll');timeMenu();return}

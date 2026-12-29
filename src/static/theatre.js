@@ -1,5 +1,6 @@
 import {$,S,h,limit,asset,artReady,emit,hash,where,stamp,local,here,zone,look,equipped} from './core.js'
 import {warmItem} from './itemArt.js'
+import {oldSites} from './battleReport.js'
 import {CutQueue,compose,castName,roundOf} from './theatreEvents.js'
 import {pose,env,phase,unit,mix} from './theatrePoses.js'
 import {dancerPosition,drawDancer,fitSuit,prepareHands,actorScale,dressRoom,costumeArt} from './theatreDancer.js'
@@ -36,7 +37,7 @@ function context(){
   add(S.me)
   return {self:S.me.id,drill:!!(S.demo||S.d.combat?.drill||S.d.demo||S.playing?.demo||S.world.version==='演练'),
     get:key=>known.get(key)||S.detail.get(key)||memo.get(key)||(S.names.has(key)?{id:key,name:S.names.get(key)}:undefined),
-    zone:id=>id&&zone(id)?.name}
+    zone:id=>id&&(zone(id)?.name||oldSites.get(id))}
 }
 function briefName(shot,id,role){
   if(!id)return ''
@@ -50,7 +51,7 @@ function tag(shot,b){
   const target=briefName(shot,b.target,'recipient')
   const title=b.rejected?'未能'+b.label:b.label
   const sender=b.family==='letter'&&b.sender&&b.channel==='dm'?'发信':title
-  const name=shot.focus&&!shot.isBattle&&b.actor===S.me.id?'':player
+  const name=b.mode==='end'&&b.family==='battle'||shot.focus&&!shot.isBattle&&b.actor===S.me.id?'':player
   const fires={low:'文火',mid:'中火',high:'武火'}
   const fire=Object.hasOwn(fires,b.fire)?fires[b.fire]:''
   const subject=b.key==='combat_end'?'':b.manual?.[0]||b.subject||castName(b.item)||''
@@ -66,9 +67,8 @@ function reveal(shot,b){
   const list=[]
   if(b.rejected)list.push('未执行')
   else if(b.mode==='death')list.push('肉身陨落')
-  else if(b.mode==='end')list.push(...b.details,...b.prizes.map(castName).filter(Boolean))
+  else if(b.mode==='end')list.push(...(b.ward!=null?['护体 '+pct(b.ward)]:[]),...b.details,...b.prizes.map(castName).filter(Boolean))
   else if(b.family==='battle'){
-    if(b.manual?.length)list.push(...b.manual.slice(0,2))
     if(b.timeout)list.push('超时')
     if(b.escape!=null)list.push(b.escape?'突围成功':'突围受阻')
     if(b.hit){
@@ -85,6 +85,7 @@ function reveal(shot,b){
     if(b.ward!=null)list.push('护体 '+pct(b.ward))
     if(b.targetWard!=null&&b.hit)list.push('对方护体 '+pct(b.targetWard))
     if(b.dice?.length)list.push('成功 '+(b.successes??b.dice.filter(Boolean).length)+'/'+b.dice.length+' 槽')
+    if(b.manual?.length)list.push(...b.manual.slice(0,2))
     if(!b.dice?.length&&!b.aim)list.push(...b.details)
   }else{
     if(b.failed&&!['smoke','harvest'].includes(b.family))list.push('未成')
@@ -159,6 +160,7 @@ function caption(n,shot,b,at,total){
   const bar=h('i','t-progress')
   n.replaceChildren(...(top.length?[stampBar]:[]),title,...(result.textContent?[result]:[]),bar)
   n.classList.add('visible','stage-title')
+  n.classList.toggle('t-battle',b.family==='battle')
   n.dataset.tone=b.failed?'red':b.mode==='guard'||b.mode==='defend'?'gold':b.actorBeast?'rose':'jade'
   return {result,bar}
 }
@@ -195,7 +197,7 @@ function anchorCaption(node,v,h){
   const width=node.offsetWidth,height=node.offsetHeight
   const base=h<=535?10:v.compact?min(122,h*.162):min(182,h*.158)
   const avoid=[]
-  for(const id of ['vitals','place','mode-dock','utility','lens']){
+  for(const id of ['vitals','place','mode-dock','watch-action','clash-ticket','utility','lens']){
     const el=$(id)
     if(!el||el.hidden)continue
     const rect=el.getBoundingClientRect()
@@ -203,6 +205,7 @@ function anchorCaption(node,v,h){
       avoid.push(rect)
   }
   const candidates=[base,9,...avoid.map(r=>r.bottom+6)]
+  const centreBattle=node.classList.contains('t-battle')&&v.compact&&h>600&&v.floor===h
   let best=Infinity,tx=v.x,ty=base
   for(const y of candidates){
     const blockers=avoid.filter(r=>r.bottom+5>y&&r.top-5<y+height)
@@ -211,7 +214,7 @@ function anchorCaption(node,v,h){
       x=min(v.right-3-width/2,max(v.left+3+width/2,x))
       const occluded=blockers.some(r=>r.left-4<x+width/2&&r.right+4>x-width/2)
       const down=max(0,y+height-(v.y-v.size*1.066-5))
-      const cost=abs(x-v.x)*.65+abs(y-base)+down*4+(occluded?1e4:0)+(y+height>v.floor?1e5:0)
+      const cost=abs(x-v.x)*(centreBattle?6:.65)+abs(y-base)+down*4+(occluded?1e4:0)+(y+height>v.floor?1e5:0)
       if(cost<best){best=cost;tx=x;ty=y}
     }
   }
@@ -359,10 +362,14 @@ export class Theatre{
     this.take=null
     emit('stageEnd',{replay})
   }
-  clear(){
+  clear(complete=false){
+    // Let a reader finish the last line without holding a pose or the queue.
+    const keep=complete&&this.score?.family==='battle'&&this.score.mode==='end'&&!this.take?.replay
     this.endTake()
     // Leave the caption's last coordinates intact while it fades out.
-    this.title.classList.remove('visible')
+    this.heldUntil=keep?performance.now()+10400:0
+    this.title.classList.toggle('t-held',keep)
+    if(!keep)this.title.classList.remove('visible')
     this.stage.classList.remove('theatre-on')
     for(const name of ['theatre','beat','exchange','progress'])delete this.stage.dataset[name]
     this.bar=null;this.score=null;this.frame=null
@@ -397,7 +404,11 @@ export class Theatre{
   }
   update(now,w,hgt,quiet=false,project){
     const current=this.queue.step(now)
-    if(!current){if(this.score)this.clear();return}
+    if(!current){
+      if(this.score)this.clear(true)
+      if(this.heldUntil&&now>=this.heldUntil){this.heldUntil=0;this.title.classList.remove('visible','t-held')}
+      return
+    }
     const {shot,beat:b,index}=current,plan=b.plan
     if(!plan)return
     if(this.take?.run!==current.run){
@@ -408,6 +419,7 @@ export class Theatre{
     }
     const changed=this.score!==b
     if(changed){
+      this.heldUntil=0;this.title.classList.remove('t-held')
       this.score=b;this.cueHead=0
       this.bar=caption(this.title,shot,b,index,shot.beats.length)
       this.stage.classList.add('theatre-on')
@@ -431,7 +443,7 @@ export class Theatre{
     }
     const part=String(Math.floor(raw*20))
     if(this.stage.dataset.progress!==part)this.stage.dataset.progress=part
-    const resultVisible=quiet||b.rejected||b.mode==='end'||raw>.49
+    const resultVisible=quiet||b.rejected||b.family==='battle'||raw>.49
     this.bar.result.classList.toggle('is-shown',resultVisible)
     this.bar.bar.style.transform='scaleX('+((index+raw)/shot.beats.length)+')'
     return f

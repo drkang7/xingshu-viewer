@@ -459,6 +459,7 @@ function history(){
     if(!entries.length)list.append(empty('此类高光还未出现'))
   }
   toolbar(body,'检索事件、地点、道友或编号',[['','江湖诸事'],['me','只看与我相关'],['delta','物资与参悟变化'],...Object.entries(kinds)],render)
+  if(!S.guest)body.append(btn('clash-link','查看逐轮战报 · W',()=>emit('battleBook'),icon('sword',17),'我的战报　·　逐轮结算',h('kbd','','W')))
   body.append(tape.bar,photoTools(),chronicle(),small('动作依据当时可见的记录演绎，缺少地点时借用当前布景。'),list)
   render()
 }
@@ -575,7 +576,7 @@ function guide(){
   body.append(viewerPreferences())
   if(!S.guest)body.append(lookup())
   body.append(worldCensus(),resourcesBlock())
-  body.append(section('实景游玩',row('切换身份','A · 观战、本人、离线演练'),row('随身行令','X · 造物、斗法、产业与队伍'),row('查找行动','行令内按 / ，可搜买地、渡气、冲关等用途'),row('剧场慢看','R · 空格暂停，左右逐帧，按住 Shift 快进或回退半秒'),row('留影','Z 截帧 · Shift + Z 开始或结束录制 · R 可录指定回演'),row('游戏音景','V 开关 · 右上角可单独调节四路音量'),
+  body.append(section('实景游玩',row('切换身份','A · 观战、本人、离线演练'),row('随身行令','X · 造物、斗法、产业与队伍'),row('查找行动','行令内按 / ，可搜买地、渡气、冲关等用途'),row('逐轮战报','W · 胜负、突围、护体和奖励，可慢看整场'),row('剧场慢看','R · 空格暂停，左右逐帧，按住 Shift 快进或回退半秒'),row('留影','Z 截帧 · Shift + Z 开始或结束录制 · R 可录指定回演'),row('游戏音景','V 开关 · 右上角可单独调节四路音量'),
     note('观战只读。切至本人号，点人物、行囊物品、地标或山河图目的地，按可用选项核对行动。按 R 回看见闻，回放不会重做操作。'),
     btn('inPlace','切换角色',()=>emit('roles')),actionLink('查看行动',{tab:'home'}),actionLink('回看战报',{tab:'report'})))
 

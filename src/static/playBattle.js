@@ -1,3 +1,4 @@
+import {judgeRound} from './battleReport.js'
 import {h,icon,emit} from './core.js'
 import {battleName,latestReceipt,openingStrikes,list,fmt,text,display,tr,getZone,roundKey,person} from './playRules.js'
 import {lines,pct,remaining,byId,preflight,initial,shortError,outcome} from './playModel.js'
@@ -89,10 +90,14 @@ export function battleHistory(r,opened=false){
   const last=r.look.combat?.last_round||r.look.last_round
   const history=r.reports?.length?r.reports:last?[last]:[]
   const n=stack()
-  if(b)n.append(h('div','xp-result',icon('sword',22),h('div','xp-opttext',h('b','',lines(b.title,b.target)),
+  const result=last&&judgeRound(last,r.id,{...last,...last.result,...last.receipt})
+  if(result?.end&&result.tone!=='even'&&!b){
+    n.append(caption(result.title))
+  }
+  if(b)n.append(h('div','xp-result',icon('sword',22),h('div','xp-opttext',h('b','',lines(b.title==='交锋结束'&&result?.end?result.title:b.title,b.target)),
     mini(lines(b.round?'第 '+b.round+' 轮':'',b.at,b.note)))),...b.rewards.map(o=>info(o.label,o.value)),...(b.strikes||[]).map(s=>copy(s)))
   if(history.length)n.append(caption('逐轮战报'),pages(history,(l,i)=>fold(
-    lines('第 '+l.round+' 轮',distance(l.range),l.finished&&'已结束'),
+    lines('第 '+l.round+' 轮',distance(l.range),l.finished?judgeRound(l,r.id,l).title:''),
     ()=>stack(replayRound(r,l),pages(list(l.actions),a=>strike(r,l,a),5,'本轮交招'),detail(r,l,'本轮全录')),opened&&!i),5,'交锋轮次'))
   else if(!b)n.append(mini('眼前尚无已返回的战报。'))
   return n

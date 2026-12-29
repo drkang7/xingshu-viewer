@@ -1,3 +1,4 @@
+import {judgeRound} from './battleReport.js'
 import {unsuccessful,burst,workFacts} from './settlement.js'
 // Translate trusted *fields* to stage directions. Message bodies, narration and
 // names are never used to infer a victory, a target, a spell, or the next action.
@@ -213,10 +214,11 @@ export function compose(ev={},context={}){
   }
   const own=turns.find(a=>a.id===self)
   const result={...report,...rec(report.result),...rec(report.receipt),...rec(own?.result),...rec(own?.receipt),...d,...rec(data.receipt),...data}
-  const won=first(truth(result.won),self&&result.winner===self?true:self&&result.loser===self?false:undefined)
+  const outcome=judgeRound(report,self,{...result,mode:result.mode||b.mode||dir.mode})
+  const won=outcome.won
   const drill=!!(report.drill||battle.drill||context.drill||ev.drill||ev.source==='practice')
   const round=scalar(report.round)??scalar(data.round)??scalar(battle.round)
-  const combatId=id(report.combat_id||battle.id||data.combat_id||ev.combat_id)
+  const combatId=id(report.combat_id||report.id||battle.id||data.combat_id||ev.combat_id)
   const range=str(report.range||battle.range||data.range)
   const items=Array.isArray(result.drops)&&result.drops.length?result.drops:Array.isArray(result.drop)?result.drop:result.drop?[result.drop]:
     Array.isArray(result.loot_items)?result.loot_items:[result.item||result.product||result.created_item||result.harvest?.item||result.last_harvest?.item].filter(Boolean)
@@ -314,10 +316,16 @@ export function compose(ev={},context={}){
   const isBattle=beats.some(x=>x.family==='battle')
   const focus=!!self&&(!!actor&&actor===self||target===self||turns.some(a=>a.id===self||plural(a.targets).includes(self))||
     beats.some(b=>b.defenders?.some(x=>x.id===self))||ev.visibility==='private')
-  const finished=isBattle&&!!(report.finished||won!=null||dir.key==='combat_end')
-  if(finished&&(turns.length||dir.key!=='combat_end'&&(prizes.length||details.length))){
-    const title=own?.escape?'突围成功':won===true?'交锋胜利':won===false?'交锋失利':'交锋结束'
-    add({...actions.combat_end,key:'combat_end',label:title,actor:own?.body_dead?'':own?self:actor,target:'',duration:1600,details,failed:won===false,subject:''})
+  const finished=isBattle&&(outcome.end||dir.key==='combat_end')
+  if(!turns.length&&dir.key==='combat_end'&&outcome.end){
+    const last=beats.at(-1)
+    if(last){last.label=outcome.title;last.failed=won===false}
+  }
+  if(finished&&(turns.length||dir.key!=='combat_end'&&(prizes.length||details.length||won!=null))){
+    const title=outcome.end?outcome.title:'交锋结束'
+    const finalFacts=[...details]
+    if(own?.escape&&own.zone_id&&context.zone?.(own.zone_id))finalFacts.push('抵达 '+context.zone(own.zone_id))
+    add({...actions.combat_end,key:'combat_end',label:title,actor:own?.body_dead?'':own?self:actor,target:'',duration:1600,ward:scalar(own?.ward),details:finalFacts,failed:won===false,subject:''})
   }
   for(const beat of beats){
     if(beat.actor)learn(beat.actor,{})
@@ -366,7 +374,7 @@ export class CutQueue {
     this.current=shot;this.i=0;this.begin=now;this.run++
     this.duration=this.length(shot.beats[0])
   }
-  length(beat){return Math.round(beat.duration*(this.current?.replay?1.24:this.queue.length>=2?.68:this.queue.length?.87:1))}
+  length(beat){return Math.round(beat.duration*(this.current?.replay?1.24:beat.family==='battle'?1:this.queue.length>=2?.68:this.queue.length?.87:1))}
   push(shot,now,replay=false){
     if(!shot?.beats?.length)return false
     if(replay){
@@ -420,7 +428,7 @@ export class CutQueue {
     if(shot.isBattle)this.queue=this.queue.filter(x=>x.isBattle)
     this.queue.push(shot)
     if(this.queue.length>5)this.queue.shift()
-    if(this.queue.length>1&&!this.current.replay){
+    if(this.queue.length>1&&!this.current.replay&&!this.current.isBattle){
       const f=Math.max(0,(now-this.begin)/this.duration)
       if(f<.91&&this.duration>1280){this.duration=Math.round(this.duration*.78);this.begin=now-f*this.duration}
     }

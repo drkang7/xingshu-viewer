@@ -18,7 +18,7 @@ function keys(e){
   const mail=id(e.ref?.message_id)||id(d.message_id)
   if(mail)aliases.push('mail/'+mail)
   const r=eventRound(d)||eventRound(e.ref)
-  const battle=id(r?.combat_id)||id(d.combat_id)||id(d.combat?.id)||id(e.ref?.combat_id)||id(e.combat_id)
+  const battle=id(r?.combat_id)||id(r?.id)||id(d.combat_id)||id(d.combat?.id)||id(e.ref?.combat_id)||id(e.combat_id)
   // Round numbers, names, text and similar commands alone are never unique.
   if(battle&&id(r?.round))aliases.push('round/'+JSON.stringify([battle,id(r.round)]))
   return aliases
@@ -58,7 +58,7 @@ function materialize(state){
 function level(e){
   const d=e.result||{},r=eventRound(d)||eventRound(e.ref)
   if(!r?.actions?.length)return e.path?2:1
-  return 4+Number(!!r.finished)+Number((d.won??r.won)!=null)+Number(!!(d.drops?.length||d.loot_stones||d.body_gained))
+  return 4+Number(!!r.finished)+Number((d.won??r.won)!=null)+Number(Array.isArray(r.actions)&&r.actions.some(a=>a?.defeated_by||a?.escape===true||a?.body_dead))+Number(!!(d.drops?.length||d.loot_stones||d.body_gained))
 }
 export class EventLedger {
   constructor(){this.reset()}

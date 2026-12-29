@@ -144,12 +144,13 @@ async function drain(){
   }
   pulling=false
 }
-const eventDate=e=>Number(e.observed)||parseTime(e.created_at||e.at)||0
+const eventDate=e=>parseTime(e.result?.round_report?.at||e.ref?.round_report?.at)||Number(e.observed)||parseTime(e.created_at||e.at)||0
 const ledger=new EventLedger()
 const newest=(a,b)=>eventDate(b)-eventDate(a)||Number(b.id)-Number(a.id)
 export function events(arr,live=false){
   const {rows,notices}=ledger.ingest(arr,live&&!document.hidden,newest)
   if(rows)S.events=rows
+  if(arr?.length)emit('battleData',{events:arr,live})
   for(const [type,event] of notices)emit(type,event)
   if(rows)emit('history')
 }
