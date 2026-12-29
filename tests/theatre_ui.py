@@ -29,10 +29,11 @@ def virtual(route):
         n=u.path[8:]
         f=source(n)
         if f and f.is_file():
-            if n in ('scene.js','theatre.js','theatreStage.js','theatreDancer.js'):
+            if n in ('scene.js','theatre.js','theatreStage.js','theatreDancer.js','effects.js'):
                 code=f.read_text(encoding='utf-8')
                 code=code.replace('requestAnimationFrame(frame)','window.__scheduleStage(frame)')
                 code=code.replace('performance.now()','(window.__stageNow??performance.now())')
+                code=code.replace('if(capture.listeners.size)capture.draw(', 'window.__positions=Object.fromEntries(pos);if(capture.listeners.size)capture.draw(')
                 code=code.replace('this.frame=f\n','this.frame=f;window.__beat=f\n')
                 code=code.replace('if(capture.listeners.size)capture.draw(', 'window.__probe=pos.get(S.me.id);if(capture.listeners.size)capture.draw(')
                 if 'perf' in sys.argv:
@@ -43,11 +44,11 @@ def virtual(route):
                        'under.clearRect(0,0,W,H)':'backdrop','climate(under':'clear','rig.begin(t':'weather','const settled=':'cast',
                        'climate(over':'bond','director.draw(over':'particles','if(capture.listeners.size)capture.draw(':'stage',
                        'if(now-lastHtml>':'captured','lastHtml=now':'labels'},
-                      'theatre.js':{'vignette(c,w,H':'start','const ground=battle':'rim','for(const p of f.cast){':'ground',
+                      'theatre.js':{'if(!f.inWorld)vignette(c,w,H':'start','const ground=battle':'rim','for(const p of f.cast){':'ground',
                        'for(const p of f.cast)fighter':'pets','f.handLayer?.()':'actors','else haze(c,a.hand':'','if(!b.rejected)front(c,f)':'hands'},
                       'theatreStage.js':{'const tint=tints':'plate','for(const layer of [sky,souls':'tint','const wings=stage':'copy',
                        'c.drawImage(this.foreground.image,0,0)':'trim','for(const fn of [...this.listeners])':'glass'},
-                      'theatreDancer.js':{}
+                      'theatreDancer.js':{},'effects.js':{}
                     }
                     for anchor,k in marks[n].items():
                         if k:code=code.replace(anchor,"window.__mark?.('"+k+"');"+anchor)
@@ -204,7 +205,9 @@ def stage(p,width,height):
       const cb=[]
       let now=11000
       window.__stageNow=now
-      const sounds=[],score=[]
+      const sounds=[],score=[],notices=[]
+      on('stageStart',()=>notices.push('take'))
+      on('sound',q=>notices.push(q))
       let warm=null
       on('foley',q=>{sounds.push(q.cue);score.push(q)})
       on('foleyWarm',q=>{warm=q})
@@ -230,7 +233,10 @@ def stage(p,width,height):
         gather:{kind:'take_harvest',body:{target_id:garden.id},result:{item:{name:'灵草'}}},
         talisman:{kind:'make_talisman'},smoke:{kind:'misfire'},meditate:{kind:'train_meditate'},
         build:{kind:'build_hall'},study:{kind:'train_study'},gift:{kind:'face_give',target_id:friend.id,result:{item:{name:'灵草'}}},
-        rise:{kind:'breakthrough'},portal:{kind:'move_portal'},walk:{kind:'move'},defeat:{kind:'soul_death'},
+        rise:{kind:'breakthrough'},
+        incoming:{kind:'say_dm',actor_id:friend.id,target_id:me.id,ref:{message_id:987}},
+        outgoing:{kind:'say_dm',target_id:friend.id,ref:{message_id:988}},
+        portal:{kind:'move_portal'},walk:{kind:'move'},defeat:{kind:'soul_death'},
         clash:report([left,right]),returnStrike:report([right,left]),fireDuel:report([{...left,element:'fire'},right],'far'),
         lance:report([{...self,weapon:{key:'spear'}}]),axe:report([{...self,weapon:{key:'axe'}}]),
         pick:{kind:'take_mine',body:{mode:'mine'}},
@@ -247,6 +253,10 @@ def stage(p,width,height):
         play(e,replay)
         frame(Math.round(beat.duration*time*(replay?1.24:1)))
         const d=document.getElementById('scene').dataset
+        if(!replay&&['letter','move'].includes(beat.family)){
+          if(d.theatre||document.querySelector('#interlude.visible'))throw Error('routine took stage '+key)
+          return ['in-place',beat.family,0]
+        }
         if(!d.theatre)throw Error('No stage for '+key)
         return [d.theatre,d.beat,d.progress]
       }
@@ -263,7 +273,58 @@ def stage(p,width,height):
         await warmItem(S.d.bag[0])
         score.length=0
         show('walk',.61)
-        if(!score.some(q=>q.cue==='familiar'&&q.pet==='sparrow')||warm?.pet!=='sparrow'||warm?.tags[0]?.family!=='move')throw Error('companion greeting missing '+JSON.stringify(warm))
+        if(score.length)throw Error('unconfirmed journey sounded like an arrival')
+        const origin={...S.d,zone:{id:'previous'}}
+        emit('me',{prev:'previous',previous:origin})
+        emit('me',{prev:z,previous:S.d})
+        if(score.filter(q=>q.cue==='familiar'&&q.pet==='sparrow').length!==1||
+           score.filter(q=>q.cue==='step'&&q.mode==='arrive').length!==1)throw Error('arrival was missed or repeated')
+        const d0=document.getElementById('scene').dataset
+        emit('reset')
+        notices.length=0
+        for(const [i,sender,receiver] of [[991,me.id,friend.id],[992,friend.id,me.id]]){
+          const evt={id:i+2,kind:'say_dm',zone_id:z,actor_id:sender,target_id:receiver,ref:{message_id:i}}
+          const mail=()=>emit('message',{ch:'dm',msg:{id:i,from_id:sender,target_id:receiver,ugc:{text:'hello'}}})
+          if(i===991)mail()
+          emit('event',evt)
+          emit('eventDetail',evt)
+          if(i!==991)mail()
+        }
+        emit('event',{kind:'messages_read',actor_id:me.id})
+        emit('event',{kind:'say_dm',actor_id:me.id,failed:true})
+        for(const kind of ['move','move_finished','move_in','move_out','move_portal','moved']){
+          const e={kind,actor_id:me.id,zone_id:z}
+          emit('event',e);emit('eventDetail',e)
+        }
+        frame(200);frame(660);frame(2100)
+        if(notices.join(',')!=='letter,letter'||d0.theatre)throw Error('letter/move double played '+notices)
+        const trip={id:2026,kind:'move',actor_id:me.id,source:'action',zone_id:z}
+        emit('event',trip)
+        emit('eventDetail',{...trip,result:{beast_ambush:{beast_id:wolf.id,beast_name:wolf.name}}})
+        emit('moved',{prev:'previous',to:z})
+        frame(141)
+        if(d0.theatre!=='battle'||d0.beat!=='ambush')throw Error('journey hid ambush')
+        emit('event',{kind:'say_dm',actor_id:friend.id,target_id:me.id,ref:{message_id:995}})
+        frame(114)
+        if(d0.beat!=='ambush'||notices.at(-1)!=='letter')throw Error('letter interfered with battle')
+        frame(2100)
+        if(d0.theatre)throw Error('journey backlog after ambush')
+        emit('reset');frame(217)
+        const pin=id=>{const a=window.__positions[id];return a&&[a.x,a.y,a.h].map(i=>i.toFixed(3)).join()}
+        const hud=()=>['jade','sights','bubbles','place','lens'].map(id=>{
+          const el=document.getElementById(id),style=getComputedStyle(el)
+          return [style.visibility,style.opacity,style.scale,style.top]
+        }).flat().join()
+        const landscape=()=>document.getElementById('painting').style.transform
+        const stable=[pin(outsider.id),pin(wolf.id),pin('group-cave'),hud(),landscape()]
+        if(!stable[0]||!stable[1])throw Error('bystanders missing')
+        for(const t of [.027,.227,.492,.819,.971]){
+          show('brew',t)
+          const now=[pin(outsider.id),pin(wolf.id),pin('group-cave'),hud(),landscape()]
+          if(window.__beat.shade||window.__beat.lens||stable.join('|')!==now.join('|'))throw Error('stage changed world '+stable+' → '+now)
+        }
+        show('clash',.46)
+        if(pin(wolf.id)!==stable[1]||pin(outsider.id)!==stable[0]||hud()!==stable[3]||landscape()!==stable[4])throw Error('combat displaced witnesses')
         score.length=0
         show('guard',.55)
         if(!score.some(q=>q.cue==='claw'&&q.beast==='beast')||warm?.beast!=='beast'||Object.keys(warm.tags[0]).length!==3)throw Error('beast mix missing '+JSON.stringify(warm))
@@ -275,7 +336,7 @@ def stage(p,width,height):
         if(score.some(q=>q.pet||q.cue==='familiar')||warm?.pet)throw Error('present pet in historical replay')
         S.d.bag=[]
         for(const k of Object.keys(sample)){
-          show(k,.557)
+          if(show(k,.557)[0]==='in-place')continue
           const a=window.__beat.actor
           if(!a||![a.x,a.y,a.hand.x,a.hand.y,a.tip.x,a.tip.y].every(Number.isFinite))throw Error('bad actor coordinates '+k)
         }
@@ -406,7 +467,7 @@ def movie(p,w,h):
         return result
       }
       const opts={width:w,height:h}
-      show('walk',.31)
+      show('brew',.31)
       const status=()=>JSON.stringify([window.__beat.raw,document.getElementById('interlude').innerHTML,document.getElementById('scene').dataset,S.first,S.away,S.phase,S.me.id])
       const before=status(),calls=[]
       for(const n of ['foley','foleyWarm','stageStart','stageEnd','sound'])on(n,()=>calls.push(n))

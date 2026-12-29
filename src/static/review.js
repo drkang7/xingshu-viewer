@@ -115,7 +115,7 @@ function finish(message=''){
   if(!glass.open)return
   glass.close();clear();queue=[]
   S.reviewing=false;sample=false;picker.hidden=true;picker.replaceChildren()
-  glass.classList.remove('film-sample')
+  glass.classList.remove('film-sample','film-opening')
   theater.width=theater.height=1
   title.textContent=detail.textContent=meta.textContent=''
   if(message)toast(message)
@@ -126,7 +126,6 @@ async function show(n){
   const token=job,e=queue[n]
   const vertical=innerHeight>innerWidth*1.13
   const width=vertical?720:innerWidth>=1150?1280:960,height=vertical?1152:width*9/16
-  theater.width=width;theater.height=height
   const count=(n+1)+' / '+queue.length+'　'
   if(sample){
     title.textContent=count+e.title
@@ -145,7 +144,12 @@ async function show(n){
     const loaded=await (sample?takeSample:takeMovie)(e,{width,height})
     if(token!==job){loaded.dispose();return}
     scene=loaded;progress.max=String(Math.ceil(scene.durationMs))
-    draw(Math.min(320,scene.durationMs*.15))
+    // Keep the last frame through loading. Resizing a canvas clears it,
+    // so resize and paint together, before the browser can composite it.
+    if(theater.width!==width)theater.width=width
+    if(theater.height!==height)theater.height=height
+    draw(0)
+    glass.classList.remove('film-opening')
     await soundtrack()
     if(token!==job)return
     cursor=0;progress.disabled=toggle.disabled=prevFrame.disabled=nextFrame.disabled=false
@@ -178,6 +182,7 @@ function start(list,offline=false){
   S.reviewing=true
   volumeIcon()
   caption.hidden=false;clean.textContent='净画';speed=1;rate.textContent='1×'
+  glass.classList.add('film-opening')
   glass.showModal()
   show(0)
 }

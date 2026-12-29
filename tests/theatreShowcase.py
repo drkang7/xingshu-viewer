@@ -83,9 +83,29 @@ def check(browser,w,h):
             btn('暂停或播放').click()
             page.keyboard.press('v')
             page.wait_for_function("document.querySelector('.memory-audio').getAttribute('aria-pressed')==='false'")
+        def brightness():
+            return page.evaluate('''()=>{
+              const el=document.querySelector('.memory-scene'),tile=document.createElement('canvas')
+              tile.width=30;tile.height=18
+              const c=tile.getContext('2d')
+              c.drawImage(el,0,0,30,18)
+              const d=c.getImageData(0,0,30,18).data
+              let total=0
+              for(let i=0;i<d.length;i+=4)total+=.213*d[i]+.715*d[i+1]+.072*d[i+2]
+              return Math.round(total/540)
+            }''')
+        edges=[]
         for i,(title,ms) in enumerate(zip(titles,[1217,1258,3032,2142,1165,2318,1615])):
             if i:jump(i)
+            # A change of shot must not fade the entire screen to black.
+            seek(0);first=brightness()
+            if not i:snap(page,'entry-'+str(w))
+            seek(int(wait.get_attribute('max')));last=brightness()
+            if not i:snap(page,'exit-'+str(w))
             seek(ms)
+            level=brightness()
+            edges.append((first,level,last))
+            assert min(first,last)>max(25,level*.35),edges
             assert title in page.locator('.memory-caption b').inner_text()
             assert page.evaluate("""()=>{
               const c=document.querySelector('.memory-scene'),g=c.getContext('2d')
@@ -94,6 +114,7 @@ def check(browser,w,h):
               return colors.size>100 && rig.own()===rig.prev && !rig.events.length
             }""")
             if i in (1,4,6):snap(page,'showcase-'+str(w)+'-'+str(i))
+        print('frame luma',w,edges,flush=True)
         assert '三回合' in page.locator('.memory-caption p').text_content()
         btn('上一幕').click();wait.wait_for()
         wait.evaluate('x=>{x.value=String(Number(x.max)-170);x.dispatchEvent(new Event("input"))}')

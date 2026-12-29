@@ -124,15 +124,9 @@ function renderer(plan,env,w,h,bg,frame){
       if('filter' in c)c.filter='none'
       c.drawImage(back,x,y,back.width*zoom,back.height*zoom)
       climate(c,w,h,t/1000,cam,false,env.protectedArea,false,atmosphere)
-      if(t>=plan.start&&t<plan.end)plan.paint(c,f)
+      plan.paint(c,f)
       climate(c,w,h,t/1000,cam,true,env.protectedArea,false,atmosphere)
       c.drawImage(front,0,0)
-      const close=phase(t,plan.durationMs-380,plan.durationMs)
-      const open=1-phase(t,0,212)
-      if(open||close){
-        c.globalAlpha=Math.max(open,close)*.92
-        c.fillStyle='#08111a';c.fillRect(0,0,w,h)
-      }
     }finally{c.restore()}
     return true
   }

@@ -224,7 +224,12 @@ function kine(plan,id,x,y,sign,role,frame,h,clock,hidden,contact){
   const art=plan.art.get(id)
   const beast=role==='actor'&&b.actorBeast||isBeast(p)
   const scale=beast?1.03:role==='defender'?.905:role==='recipient'&&b.defenders?.length?.86:.988
-  const size=h*scale*(beast?1:actorScale(art))
+  let size=h*scale*(beast?1:actorScale(art))
+  const mark=frame.marks.get(id)
+  if(mark&&!frame.calm){
+    const k=(frame.first?phase(u,0,.185):1)*(frame.last?1-phase(u,.812,1):1)
+    x=mix(mark.x,x,k);y=mix(mark.y,y,k);size=mix(mark.h*(beast?1.14:1),size,k)
+  }
   const wildcard=beast&&wildSprite(castName(p))
   if(!hidden&&id&&!beast&&art){
     const a=dancerPosition(art,x,y,size,sign,b,u,role,clock,contact)
@@ -251,10 +256,15 @@ function stance(f,v,t){
   const disp=lightStep?(phase(u,.02,.982)-.5)*.87:run?-.57*env(u,.23,.54,.67,.98):0
   const edge=min(v.x-v.left,v.right-v.x)
   const safeSpan=2*max(v.span*.212,edge-h*(battle&&b.range==='far'?.556:.493))
-  const sep=min(safeSpan,v.span*(compact?b.range==='far'?.559:.46:.59),h*(battle?b.range==='far'?1.72:1.53:1.22))
+  const reach=min(safeSpan,v.span*(compact?b.range==='far'?.559:.46:.59),h*(battle?b.range==='far'?1.72:1.53:1.22))
+  const between=duo&&v.from&&v.to?abs(v.from.x-v.to.x):0
+  const sep=between?min(reach,max(between,h*(battle?b.range==='far'?1.27:.94:.78))):reach
   const front=duo?sep*.5:h*(b.family==='build'?.298:FOCAL.has(b.family)?.118:b.family==='train'||rise?.04:.223)
-  const homeX=v.x-sign*front
-  const destX=v.x+sign*(duo?sep*.5:h*.391)
+  const pin=v.from&&v.to?(v.from.x+v.to.x)*.5:v.from?v.from.x+sign*front:v.to?v.to.x-sign*front:null
+  const gap=duo?front+h*.31:h*.35
+  const center=pin==null?v.x:max(v.left+gap,min(v.right-gap,pin))
+  const homeX=center-sign*front
+  const destX=center+sign*(duo?sep*.5:h*.391)
   const guardSpan=b.defenders?.length?.598:b.blocked?.185:0
   const steel=(b.actorBeast?.639:.789)+guardSpan
   const rush=stab*max(.03,sep/h-steel)*h
@@ -264,7 +274,7 @@ function stance(f,v,t){
   const travel=lightStep?-env(u,.01,.14,.84,.976)*abs(sin(PI*u*4.8))*h*.025:0
   let x=startX,y=footY+travel
   let tx=destX+sign*h*.14*recoil,ty=v.y-(b.defenders?.length?.053:0)*h-recoil*h*.057
-  if(!duo&&action)x=v.x-sign*h*.241+sign*h*.29*stab
+  if(!duo&&action)x=(v.from?v.from.x:v.x-sign*h*.241)+sign*h*.29*stab
   if(first){
     if(b.actor===S.me.id){x=v.x+h*.19;y=v.floor*.743+.36*h;tx=v.x-h*.131;ty=v.y-.088*h}
     else if(b.target===S.me.id){
@@ -313,7 +323,7 @@ function fighter(c,a,f){
   const death=a.role==='actor'&&b.mode==='death'||a.role==='recipient'&&['array','trap'].includes(b.mode)&&b.dead
   const fade=death?phase(u,.564,.97):0
   c.save()
-  const opacity=f.calm?1:(f.first?phase(f.raw,0,.069):1)*(f.last?1-phase(f.raw,.92,1):1)
+  const opacity=!f.inWorld||f.calm||f.marks.has(a.id)?1:(f.first?phase(f.raw,0,.069):1)*(f.last?1-phase(f.raw,.92,1):1)
   c.globalAlpha*=opacity*(1-fade*.82)
   if(a.wild)drawWild(c,a.wild,a.x,a.y,a.h,a.sign,f.clock,{lunge:swing,recoil:shock,coil:load,impact:swing+shock,defeat:fade,breath:f.calm?0:1})
   else if(a.p)drawDancer(c,a)
@@ -351,20 +361,24 @@ export class Theatre{
   }
   clear(){
     this.endTake()
-    this.title.classList.remove('stage-title','visible','t-small')
-    this.title.style.removeProperty('top')
-    this.stage.classList.remove('theatre-on','theatre-focus')
+    // Leave the caption's last coordinates intact while it fades out.
+    this.title.classList.remove('visible')
+    this.stage.classList.remove('theatre-on')
     for(const name of ['theatre','beat','exchange','progress'])delete this.stage.dataset[name]
     this.bar=null;this.score=null;this.frame=null
   }
   get replay(){return !!this.queue.current?.replay}
   get running(){return !!this.queue.current}
-  get inMotion(){return this.frame?.beat?.family==='move'||this.queue.current?.family==='move'}
-  get camera(){return this.frame?.lens||0}
-  get rim(){return this.frame?.rim||0}
+  get arrivalBattle(){
+    const shot=this.queue.current
+    return shot?.isBattle&&(shot.verb==='move'||shot.zone===S.zone||!shot.zone)
+  }
   submit(ev,replay,artFor){
     if(!ev)return false
     const shot=compose(ev,context())
+    // Keep the full ledger and opt-in film intact. On the live canvas, a
+    // journey can still contain an ambush, a trap or a round settlement.
+    if(!replay)shot.beats=shot.beats.filter(b=>b.family!=='letter'&&b.family!=='move')
     if(!this.queue.push(shot,performance.now(),replay))return false
     emit('foleyWarm',rehearse(shot,replay,artFor))
     return true
@@ -381,7 +395,7 @@ export class Theatre{
     play({kind:'combat_round',id:'stage-report-'+hash(signature),actor_id:S.me.id,zone_id:S.zone,
       source:'snapshot',result:{round_report:report,combat:S.d.combat||previous.combat,combat_id:S.d.combat?.id||previous.combat?.id}})
   }
-  update(now,w,hgt,quiet=false){
+  update(now,w,hgt,quiet=false,project){
     const current=this.queue.step(now)
     if(!current){if(this.score)this.clear();return}
     const {shot,beat:b,index}=current,plan=b.plan
@@ -397,7 +411,6 @@ export class Theatre{
       this.score=b;this.cueHead=0
       this.bar=caption(this.title,shot,b,index,shot.beats.length)
       this.stage.classList.add('theatre-on')
-      this.stage.classList.toggle('theatre-focus',!!(shot.focus||shot.replay))
       this.stage.dataset.theatre=b.family;this.stage.dataset.beat=b.mode
       this.stage.dataset.exchange=String(index)
     }
@@ -407,7 +420,7 @@ export class Theatre{
       this.view=viewport(w,hgt)
       anchorCaption(this.title,this.view,hgt)
     }
-    const f=sampleFrame(current,this.view,w,hgt,quiet,S.me.id,S.first&&local())
+    const f=sampleFrame(current,this.view,w,hgt,quiet,S.me.id,S.first&&local(),project)
     const {raw}=f
     this.frame=f
     while(this.cueHead<b.sounds.length&&b.sounds[this.cueHead][0]<=raw){
@@ -424,22 +437,6 @@ export class Theatre{
     return f
   }
   claims(id){return !!this.frame?.hidden.has(id)}
-  background(p,q){
-    const f=this.frame
-    if(!f||p.kind==='object'&&q.h<f.h*.2||p.kind==='vista'&&q.h<f.h*.17)return
-    const {stage:v,h,shade}=f
-    const side=q.x<v.x?-1:1
-    const close=Math.abs(q.x-v.x)/h
-    if(close>1.6||q.y<v.y-.52*h)return
-    // Create space for the duellists. Keep the rest of the cast visible
-    // on a rear terrace and keep their click targets with them.
-    const lane=p.main||p.whale?.91:p.kind==='beast'?1.18:.83+Math.min(.47,close*.48)
-    const x=v.x+side*Math.min(lane*h,v.span*.414)
-    const y=v.y-h*(p.main||p.whale?.22:.29)
-    const size=Math.min(q.h,h*(p.main||p.whale?.48:p.kind==='actor'?.31:.245))
-    const k=shade*unit((1.6-close)*2.8)
-    q.x=mix(q.x,x,k);q.y=mix(q.y,Math.min(q.y,y),k);q.h=mix(q.h,size,k)
-  }
   draw(c,pos){
     const f=this.frame
     if(!f)return
@@ -505,17 +502,37 @@ function rehearse(shot,replay,artFor,wait=null,fixedCast=false){
     tags:shot.beats.map(({family,mode,element})=>({family,mode,element}))}
 }
 
-function sampleFrame(current,view,w,hgt,quiet,self,firstPerson){
+function sampleFrame(current,view,w,hgt,quiet,self,firstPerson,project){
   const {shot,beat:b,index}=current,plan=b.plan
   const raw=current.u
   const u=quiet?.576:b.rejected?Math.min(.28,raw*.56):raw
-  const sign=ownSide(shot,b,self)
+  let sign=ownSide(shot,b,self)
   const first=!!(firstPerson&&combatRole(b,self))
   const duo=!!(movable(b)&&b.actor!==b.target&&b.target&&plan.active.has(b.target))
-  const v={...view,sign,first,duo}
+  const v={...view,first,duo}
+  // In the world, start from real feet. A shot has no authority over
+  // the user's camera, scenery, HUD, or anybody absent from this beat.
+  const marks=new Map()
+  if(project&&!first&&!shot.replay){
+    for(const id of [b.actor,duo&&b.target,...(b.defenders||[]).map(g=>g.id)]){
+      const p=id&&project(id)
+      if(p&&p.x>v.left&&p.x<v.right&&p.y-p.h*.5<v.floor&&p.y>0)marks.set(id,p)
+    }
+    const a=marks.get(b.actor),z=duo&&marks.get(b.target)
+    const centre=marks.get(self)||a||z
+    if(centre){
+      const maxSize=min(v.floor*.53,v.span*(duo?.454:.66))
+      v.size=min(maxSize,max(v.size*.74,centre.h))
+      v.y=min(v.floor-v.size*.078,max(v.size*1.08,centre.y))
+      if(duo&&a&&z&&abs(a.x-z.x)>v.size*.28)sign=z.x>a.x?1:-1
+      if(!duo&&a&&a.x>v.right-v.size*.81)sign=-1
+      v.from=a;v.to=z
+    }
+  }
+  v.sign=sign
   const h=v.h=v.size*(first?1.023:duo&&v.compact?.948:1)
   const clock=quiet?1:current.clock??((index+u)*current.duration/1000)
-  const f={...current,self,u,w,H:hgt,h,clock,sign,duo,calm:quiet,stage:v,raw,light:lightOf(b),hidden:new Set()}
+  const f={...current,self,u,w,H:hgt,h,clock,sign,duo,calm:quiet,stage:v,raw,light:lightOf(b),hidden:new Set(),marks,inWorld:!!project}
   const p=stance(f,v,clock)
   f.home=p.home;f.away=p.adverse;f.recoil=p.recoil
   Object.assign(f,partners(plan,f,v,clock,p))
@@ -523,17 +540,16 @@ function sampleFrame(current,view,w,hgt,quiet,self,firstPerson){
   f.actor=sampleActor(plan,f,v,clock,u,p)
   f.cast=[f.target,f.actor,...f.guards].filter(Boolean)
   for(const k of f.cast)if(k.id)f.hidden.add(k.id)
-  if(duo&&b.family==='battle')for(const id of plan.active)f.hidden.add(id)
   // Never ascribe a currently equipped companion to a historical event.
   f.hero=f.cast.find(p=>p.id===self&&!p.hidden)
   const pet=!f.shot.replay&&f.hero&&wornPet(equipped())
   if(pet?.id&&!f.hidden.has(pet.id))f.pet=pet
   f.sample=dt=>sampleActor(plan,f,v,clock+(dt-u)*current.duration/1000,dt)
   const open=quiet?.85:(current.first?phase(raw,0,.14):1)*(current.last?1-phase(raw,.818,1):1)
-  f.shade=open
+  f.shade=project?0:.16*open
   const tight=b.family==='battle'||b.family==='break'||b.family==='soul'
   f.rim=quiet?0:open
-  f.lens=quiet?0:(tight?.052:.022)*open+(offensive(b)&&b.family==='battle'?env(u,.29,.55,.61,.85)*.019:0)
+  f.lens=quiet||project?0:(tight?.052:.022)*open+(offensive(b)&&b.family==='battle'?env(u,.29,.55,.61,.85)*.019:0)
   return f
 }
 
@@ -547,7 +563,7 @@ function paintFrame(c,f,pos){
   const {stage:v,h,beat:b,actor:a,light:l,w,H,u}=f
   c.save()
   const battle=b.family==='battle'
-  vignette(c,w,H,{x:v.x,y:v.y-h*.5},f.shade,l,battle||b.family==='break'||b.family==='smoke')
+  if(!f.inWorld)vignette(c,w,H,{x:v.x,y:v.y-h*.5},f.shade,l,battle||b.family==='break'||b.family==='smoke')
   const ground=battle?battleGround:paintGround,front=battle?battleStrike:paintAction
   if(!b.rejected)ground(c,f)
   for(const p of f.cast){

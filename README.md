@@ -6,6 +6,12 @@
 
 Windows 下载后先完整解压，双击「星枢观景台.exe」。想先试玩，选「仅看公开山河」。想看自家角色，选择含有 `.xian_v8` 的游戏目录。升级时请解压到新目录，保留原来的游戏目录和浏览器站点数据。
 
+## 3.0.1 · 飞简来时，剑招不停
+
+收发私信时，纸鹤从身边飞过。赶路时，新景准备好再与旧景交叠。炼丹、斗法直接在原处展开，镜头、旁人和聊天框都留在原位。
+
+[看 14 秒连续实景 · 离线演练](https://github.com/drkang7/xingshu-viewer/releases/download/v3.0.1/xingshu-scene-preview.mp4)
+
 ## 3.0.0 · 在眼前的山河里行动
 
 [![公开版离线演练第一幕 · 双剑问道](docs/duel.jpg)](https://github.com/drkang7/xingshu-viewer/releases/download/v3.0.0/xingshu-scene-preview.mp4)

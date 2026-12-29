@@ -12,7 +12,7 @@
   left:var(--theatre-x,50%);top:clamp(111px,16.4vh,194px);bottom:auto;z-index:7;
   padding:9px clamp(18px,2.7vw,47px) 12px;box-sizing:border-box;
   width:max-content;min-width:min(var(--theatre-w),227px);max-width:var(--theatre-w,min(88vw,616px));
-  background:linear-gradient(90deg,transparent,#081f2ad9 15%,#101f2bea 50%,#081f2ad9 85%,transparent);
+  background:linear-gradient(90deg,transparent,#09232fc2 15%,#0b2433dd 50%,#09232fc2 85%,transparent);
   color:var(--ink);letter-spacing:.035em;text-shadow:0 1px 2px #0009,0 0 12px #051b2f;
   transition:opacity .29s ease;pointer-events:none
 }
@@ -44,9 +44,6 @@
   background:linear-gradient(90deg,transparent 0%,var(--water) 72%,#fff8d9);
   transform-origin:left center;box-shadow:0 0 5px #dcffedcf
 }
-#scene.theatre-focus #sights,#scene.theatre-focus #bubbles{opacity:.13;transition:opacity .21s}
-#scene.theatre-focus #sights:focus-within,#scene.theatre-focus #sights:hover{opacity:.91}
-#scene.theatre-focus #bubbles:hover,#scene.theatre-focus #bubbles:focus-within{opacity:.97}
 #scene.theatre-on #interlude.t-small{
   padding:6px 19px 8px;top:clamp(117px,20.25vh,196px);min-width:min(156px,var(--theatre-w))
 }
@@ -65,64 +62,14 @@
   #scene .stage-title .t-result,#scene #interlude.stage-title{transition:none}
 }
 @media(max-width:720px) and (orientation:portrait){
-  body:has(#scene.theatre-focus) #lens{top:36.5%;transition:top .26s ease,opacity .26s}
-  #scene.theatre-focus .t-small .t-result{letter-spacing:0;font-size:11.5px}
-  #scene.theatre-focus #bubbles{opacity:0}
-  #scene.theatre-focus #sights{opacity:0}
-}
-@media(max-width:720px) and (orientation:portrait) and (max-height:730px){
-  body:has(#scene.theatre-focus) #lens{top:39%}
-  #scene.theatre-focus .t-small .t-result{-webkit-line-clamp:1}
+  #scene .t-small .t-result{font-size:11.5px;letter-spacing:0;-webkit-line-clamp:1}
 }
 .stage-title .t-result{text-wrap:balance;line-height:1.52}
 .stage-title .t-result>span{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 .stage-title .t-result>span+span:before{content:"·";color:var(--ink);opacity:.76;margin-inline:.36em}
-#scene.theatre-focus #sights{opacity:0}
-#scene.theatre-focus #sights:hover{opacity:.27}
-#scene.theatre-focus #sights:focus-within{opacity:.9}
 html[data-calm="on"] #scene .stage-title .t-progress{display:none}
 html[data-calm="on"] #scene .stage-title .t-result,
 html[data-calm="on"] #scene #interlude.stage-title{transition:none}
-
-/* Let a player keep the jade box open. Step back only for the action,
-   restore it for a pointer or keyboard reader, and never fold a chat. */
-#hud #jade,#hud #jadeMini{
-  transform-origin:left bottom;
-  transition:opacity .22s ease,visibility .22s,scale .24s ease
-}
-body:has(#scene.theatre-focus) #hud :is(#jade,#jadeMini):not(:focus-within){
-  opacity:.21;scale:.70;backdrop-filter:none
-}
-body:has(#scene.theatre-focus[data-theatre=battle]) #hud #jade:not(:focus-within){
-  opacity:.15;scale:.62
-}
-body:has(#scene.theatre-on) #mode-dock .watch-action:not(:focus-within){
-  visibility:hidden;pointer-events:none
-}
-@media(hover:hover){
-  body:has(#scene.theatre-focus) #hud :is(#jade,#jadeMini):hover:not(:focus-within){
-    opacity:1;scale:1;backdrop-filter:blur(11px)
-  }
-}
-@media(max-width:720px) and (orientation:portrait),(max-aspect-ratio:4/5){
-  #hud #jade{transform-origin:left bottom}
-  body:has(#scene.theatre-on) #hud #place{visibility:hidden;pointer-events:none}
-  body:has(#scene.theatre-focus) #hud #lens:not(:focus-within,:hover){
-    opacity:.29
-  }
-  body:has(#scene.theatre-focus) #hud #jade:not(:focus-within,:hover){
-    scale:.64;opacity:.16
-  }
-}
-@media(max-height:535px){
-  body:has(#scene.theatre-on) #hud #place{visibility:hidden;pointer-events:none}
-  body:has(#scene.theatre-focus) #hud #jade:not(:focus-within,:hover){opacity:.12;scale:.54}
-}
-@media(prefers-reduced-motion:reduce){
-  #hud #jade,#hud #jadeMini,body:has(#scene.theatre-focus) #lens{transition:none}
-}
-html[data-calm="on"] #hud #jade,html[data-calm="on"] #hud #jadeMini,
-html[data-calm="on"] body:has(#scene.theatre-focus) #lens{transition:none}
 
 /* Touch targets for a single 30 fps step are independent of scene changes. */
 .memory-film .film-scrub{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin-bottom:4px}

@@ -280,7 +280,7 @@ export function showEvent(ev,anchor,replay=false){
 export function endReplay(){theatre.length=0}
 export function spectacle(c,w,h,now,positions){
   for(let i=theatre.length-1;i>=0;i--){
-    const {start,kind,anchor,duration}=theatre[i]
+    const {start,kind,anchor,duration,ev}=theatre[i]
     const t=clamp((now-start)/duration,0,1)
     if(t>=1){theatre.splice(i,1);continue}
     const site=positions.get(anchor),focused=site&&site.x>0&&site.x<w&&site.y>0&&site.y<h
@@ -289,11 +289,12 @@ export function spectacle(c,w,h,now,positions){
     const a=Math.max(0,sin(Math.PI*t))
     c.save();c.globalCompositeOperation='screen'
     if(kind==='letter'||kind==='gift'){
-      const f=1-Math.pow(1-t,4),sx=x<w*.55?w*1.04:-w*.04
+      const sending=kind==='letter'&&ev.outgoing
+      const f=sending?1-t*t:1-Math.pow(1-t,4),sx=x<w*.55?w*1.04:-w*.04
       const path=j=>[sx+(x-sx)*j,h*.19*(1-j)+y*j-sin(j*Math.PI)*h*.13]
       const pos=path(f)
       for(let j=1;j<40;j++){
-        const k=path(Math.max(0,f-j*.003))
+        const k=path(clamp(f+(sending?1:-1)*j*.003,0,1))
         gleam(c,...k,12-j*.18,9,kind==='gift'?'#ffbb46':'#a5eefe',a*(1-j/40)*.38)
       }
       gleam(c,...pos,r*.45,r*.45,'#ffdb92',a*.59)

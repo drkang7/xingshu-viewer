@@ -254,6 +254,8 @@ body:has(.passport[open],.paperDraft[open]) #mode-dock{display:none}
 .memory-tools button:disabled{opacity:.55}
 .memory-film{position:fixed;inset:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;background:#050c13;color:#e7ecd8;overflow:hidden}
 .memory-film::backdrop{background:#050c13}
+.memory-film.film-opening,.memory-film.film-opening::backdrop{background:transparent}
+.memory-film.film-opening .memory-scene{visibility:hidden}
 .memory-film>.icon-btn{position:absolute;top:max(17px,env(safe-area-inset-top));right:max(18px,env(safe-area-inset-right));width:43px;height:43px;background:#0c242ce3;border-radius:50%;color:#ffe9bb;border:1px solid #dab77482}
 .memory-scene{width:100%;height:100%;object-fit:contain;display:block;cursor:pointer}
 .memory-caption{position:absolute;top:max(env(safe-area-inset-top),1.5dvh);left:max(env(safe-area-inset-left),2.6vw);width:min(60ch,75vw);padding:16px 48px 16px 17px;text-align:left;text-shadow:0 2px 4px #050e10;pointer-events:none;overflow-wrap:anywhere;background:linear-gradient(92deg,#09161ee6,#081a23b2 68%,transparent);border-left:2px solid #dfbe70}
