@@ -1,2 +1,6 @@
 * text=auto eol=lf
 *.webp binary
+*.woff2 binary
+*.png binary
+src/yunyou/app.js -diff -text linguist-generated=true
+src/yunyou/app.css -diff -text linguist-generated=true

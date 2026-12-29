@@ -1,0 +1,6 @@
+云游录 · xian-web v1.2.1 / game v0.10.2612.2904
+https://github.com/orziz/xian-web/tree/62b869c4058b3953bc033bf59cc155628f19b6e6
+App.tsx: isolated navigation, visibility and return to viewer.
+Battle.tsx: suspend idle refresh while hidden. No service worker in the frame.
+See LICENSE.txt and THIRD-PARTY.txt. The wrapper is maintained by the viewer.
+app.js SHA256 98cae2a2741b507e791ee670cdd655c6edec14003076a938783be1305c00161f

@@ -488,7 +488,7 @@ function placeLabels(t){
 }
 function frame(now){
   anim=requestAnimationFrame(frame)
-  if(!rendering||S.gallery||document.hidden||!active()||!W)return
+  if(!rendering||S.journey||S.gallery||document.hidden||!active()||!W)return
   // Panels obscure much of the stage. Prioritise interaction and keep the sky moving quietly.
   const browsing=S.panel||!$('mail').hidden
   const frameInterval=browsing||!rig.gl?32:W*H*D*D>1880000?15.7:11.2

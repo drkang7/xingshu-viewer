@@ -551,6 +551,10 @@ function examine(){
   }
 }
 function guide(){
+  body.append(section('云游录 · A',note('从左上角进入亲游，或点下方条目直达相应页面。演练与正式角色分开，亲游不会借用观景或器灵的身份。'),
+    ...[['home','此间与角色接入'],['map','山河与古秘境'],['train','修行与功法'],['make','造物与投料'],['combat','斗法与援护'],['org','宗门与营建'],['team','多角色指挥'],['chat','传音与群发']].map(([key,title])=>
+      btn('journey-link',title,()=>emit('journey',key),title,icon('forward',16)))))
+
   body.append(updateSection(),section('器灵同游',note('收起面板，点击左侧「器灵同游」，只填自己的 play_token。可展开获取指引。接入时只核对身份，发送消息和确认动作会真实影响游戏。点「断开」结束同游。')))
   if(S.guest){
     body.append(section('公开山河',note('这里仅展示天道公示的山河、风物和纪事。同区人数来自公开快照，画中的人影为写意演绎。'),
@@ -590,6 +594,9 @@ function present(args){
   const rail=h('div','shelfNav',...(S.guest?['near','events','guide']:['bag','skills','orgs','market','book','events','roster']).map(k=>btn(k===key?'active':'',pageKeys[k],()=>switchTo(k),pic(titleForLogo[k]))))
   root.replaceChildren(tab,body,rail)
   builders[key]()
+  const dest={vitals:['home','角色'],bag:['bag','行囊'],skills:['train','修行'],orgs:['org','营建'],market:['market','坊市'],events:['feed','见闻'],roster:['chat','传音'],near:['map','山河图'],book:['make','造物']}[key]
+  if(dest)body.prepend(btn('journey-link','云游录 · '+dest[1],()=>emit('journey',dest[0]),
+    h('span','','云游录 · '+dest[1]),h('small','','独立角色  ›')))
   if(args.top)body.scrollTop=args.top
   if(key==='detail'&&item?.id){
     inspect(item.id,23000).then(d=>{

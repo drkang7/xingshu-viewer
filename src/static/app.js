@@ -190,6 +190,7 @@ function navigation(){
   soundIcon();time();petalIcon()
 }
 function keys(e){
+  if(S.journey)return
   if(document.querySelector('.wardrobe[open],.sp-login[open]')||S.gallery||e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return
   if(e.key==='Escape'){
     if(S.clean){clean();return}

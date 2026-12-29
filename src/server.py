@@ -13,6 +13,7 @@ import ssl
 import threading
 import time
 from bonds import Archive
+from journey import Journey
 from urllib import error, parse, request
 
 BASE = Path(__file__).resolve().parent
@@ -639,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
                          "form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                         "connect-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self'; "
+                         "frame-src http://127.0.0.1:*; connect-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self'; "
                          "object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
         if code == 405:
             self.send_header("Allow", "GET")
@@ -679,6 +680,8 @@ class Handler(BaseHTTPRequestHandler):
                 or (not nav and self.headers.get("Sec-Fetch-Site", "none") not in {"none", "same-origin"})
                 or self.headers.get("Transfer-Encoding") or self.headers.get_all("Content-Length", ["0"]) != ["0"]):
             return self.json_reply(403, failure("LOCAL_ONLY"))
+        if self.path == "/journey":
+            return self.server.journey.launch(self)
         path, _, query = self.path.partition("?")
         if path.startswith("/soul/"):
             return self.server.soul.dispatch(self, False)
@@ -770,6 +773,11 @@ class LocalServer(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def server_close(self):
+        if hasattr(self, "journey"):
+            self.journey.close()
+        super().server_close()
+
     def handle_error(self, *args):
         pass
 
@@ -790,6 +798,9 @@ def create_server(preferred=8766, credentials=None):
             httpd.relay.bonds = Archive(actor)
         from soul import Portal
         httpd.soul = Portal(actor)
+        def touch():
+            httpd.last_use = time.monotonic()
+        httpd.journey = Journey(port, secure_opener, touch)
         httpd.stream = Stream(httpd.relay)
         httpd.stream.worker.start()
         return httpd
