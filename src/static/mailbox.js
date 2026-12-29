@@ -1,14 +1,26 @@
 // Store only settings and per-thread numeric watermarks, never message bodies.
-let context, lastTone=0
-function ring(){
-  if(!context||context.state!=='running'||Date.now()-lastTone<1800)return
+import {samples} from './soundBank.js'
+let context,lastTone=0,sceneBell,mailBank
+// Mail keeps its own opt-in for background alerts, even when scene audio is off.
+export function setMailTone(fn){sceneBell=fn}
+async function ring(){
+  if(Date.now()-lastTone<1800)return
+  if(sceneBell?.()){lastTone=Date.now();return}
+  if(!context||context.state!=='running')return
   lastTone=Date.now()
-  for(const [hz,delay] of [[740,0],[988,.105]]){
-    const t=context.currentTime+delay,o=context.createOscillator(),g=context.createGain()
-    o.frequency.value=hz;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.045,t+.014)
-    g.gain.exponentialRampToValueAtTime(.0001,t+.48)
-    o.connect(g).connect(context.destination);o.start(t);o.stop(t+.5)
-  }
+  const [bank,[offset,length]]=samples.mail
+  try{
+    mailBank??=fetch('/static/audio/'+bank+'.mp3',{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer'})
+      .then(r=>r.arrayBuffer()).then(v=>context.decodeAudioData(v))
+    const audio=await mailBank
+    if(context.state!=='running'||Date.now()-lastTone>1000)return
+    const source=context.createBufferSource(),volume=context.createGain()
+    volume.gain.value=.2
+    source.buffer=audio
+    source.connect(volume).connect(context.destination)
+    source.onended=()=>{source.disconnect();volume.disconnect()}
+    source.start(context.currentTime,offset,length)
+  }catch{mailBank=null}
 }
 function unlock(){
   try{context??=new AudioContext();return context.resume().catch(()=>{})}catch{return Promise.resolve()}

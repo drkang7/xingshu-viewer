@@ -1,7 +1,9 @@
+import {enclosure,signThread} from './attachment.js'
 import {$,S,h,btn,bind,tag,icon,pic,on,emit,field,select,toast,plain,ugc,limit,stamp,identity,where,asset,artReady,empty,COMPANION} from './core.js'
 import {channelKey,loadChannel} from './data.js'
 import {play} from './scene.js'
 import {createInbox} from './directView.js'
+import {peerId,normalizeMessage} from './direct.js'
 import {reading} from './reading.js'
 const names={room:'同区',dm:'私信',board:'布告',org:'组织',anonymous_dm:'无名私信',anonymous_board:'无名布告',events:'纪事'}
 let ch='room',search='',from='',selecting=false,failed=new Set(),currentId=''
@@ -10,13 +12,18 @@ let letterReader
 const source=id=>id.replace(/^anonymous_/,'')
 const rows=()=>{
   if(ch==='events')return S.events
-  const rows=S.messages.get(channelKey(source(ch)))||[]
+  const channel=source(ch)
+  let rows=S.messages.get(channelKey(channel))||[]
+  // A public snapshot can carry notices before the channel has loaded.
+  // This is display-only. It never raises unread alerts or alters history.
+  if(channel==='board'&&!rows.length&&Array.isArray(S.world?.board))
+    rows=S.world.board.filter(Boolean).map(r=>normalizeMessage(r,S.me.id,'board'))
   if(ch.startsWith('anonymous_'))return rows.filter(r=>r.anonymous)
   return ch==='board'?rows.filter(r=>!r.anonymous):rows
 }
 const sender=r=>r.anonymous&&r.from_id!==S.me.id?'匿影来信':r.from_name||identity(r.actor_id||r.from_id)
-const message=r=>r.ugc?ugc(r.ugc):plain(r.summary||r.kind)
-const sid=r=>r.from_id||r.actor_id
+const message=r=>r.ugc?ugc(r.ugc):plain(r.message||r.summary||r.kind)
+const sid=r=>r.anonymous?'':r.from_id||r.actor_id
 const key=r=>channelKey(ch)+'/'+r.id
 const isPeer=r=>sid(r)===COMPANION
 const inbox=createInbox({open,blank,selecting:()=>selecting,selected:r=>selection.has(key(r)),mark,notify:short})
@@ -72,6 +79,11 @@ function actionBar(){
   const n=$('mailActions')
   if(!n)return
   n.replaceChildren(h('span','subtle',selecting?'已选 '+selection.size+' 条，可跨频道选择':'仅在此处阅览'))
+  if(S.playing&&ch!=='events'&&!selecting){
+    const label=ch==='dm'?'写私信':ch==='room'?'同区发言':'写'+names[ch]
+    n.replaceChildren(btn('chip solid mailLaunch',label,()=>emit('compose',{channel:ch,to:ch==='dm'?inbox.peer():''})))
+    if(ch==='dm'||ch==='anonymous_dm')n.append(btn('chip','游戏内未读来信',()=>emit('unreadMail'),'未读来信'))
+  }
   if(selecting){
     const go=btn('chip solid','预览分享',preview,icon('share',15),'预览分享')
     go.disabled=!selection.size
@@ -93,10 +105,19 @@ function item(r){
     h('time','',r.at||''),h('small','','#'+r.id))
   if(ch==='events'){
     meta.append(btn('icon-btn','回放这条纪事',()=>play(r,true),icon('play',16)))
+  }else if(ch==='anonymous_dm'&&!selecting){
+    const receipt=signThread([r],true)
+    if(receipt)meta.append(receipt)
+  }else if(!selecting&&S.playing&&!r.anonymous&&!r.outgoing&&['board','room','org'].includes(ch)){
+    const me=S.me.id,to=peerId(sid(r),S.demo?me:'')
+    if(me&&to&&to!==me)meta.append(btn('chip','私信 '+sender(r),()=>{
+      // Only open a draft under the signed-in role. No automatic send.
+      if(S.playing&&S.me.id===me)emit('compose',{channel:'dm',to})
+    },'私信'))
   }
   const content=h('div','quotation',message(r))
   const line=h('article','letter'+(selected?' selected':'')+(isPeer(r)?' whale':'')+(currentId===r.id?' current':''),
-    meta,content)
+    meta,content,!selecting?enclosure(r,ch!=='events'):null)
   if(ch==='events'&&r.zone_id)line.append(h('small','subtle',where(r.zone_id)))
   if(selecting){
     const box=btn('box','选取此条',()=>{},icon('check',15))
@@ -282,7 +303,7 @@ on('closeModal',closeModal)
 on('mail',open)
 on('openChat',()=>{if($('mail').hidden)open();else close()})
 on('lookChanged',short)
-on('reset',()=>{inbox.reset();close();short()})
+on('reset',()=>{ch='room';search=from='';failed.clear();inbox.reset();close();short()})
 const fold=btn('','折叠玉简',()=>document.body.classList.add('miniature'),icon('minus',16))
 fold.id='foldChat'
 $('expandChat').before(fold)
@@ -294,3 +315,8 @@ bind('expandChat',()=>open())
 $('chatActions').append(btn('text-action','检索玉简',()=>{open();$('mail').querySelector('input').focus()},icon('find',15),'检索玉简'),
   btn('text-action','多选分享',()=>open({share:true}),icon('share',15),'多选分享'))
 short()
+
+const quick=btn('text-action write-in','提笔传音',()=>emit('compose',{channel:ch==='events'?'dm':ch}),'提笔')
+quick.hidden=!S.playing
+$('chatActions').prepend(quick)
+on('pilot',()=>{quick.hidden=!S.playing})

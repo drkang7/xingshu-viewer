@@ -1,7 +1,12 @@
+import {indexManualArt} from './itemArt.js'
+import {pilot} from './pilot.js'
+import {on,parseTime} from './core.js'
 import {S,emit,toast,people,here,equipped,ugc,identity,local} from './core.js'
 
-import {mergeDirect} from './direct.js'
+import {mergeDirect,normalizeMessage} from './direct.js'
+import {normalizeScene,normalizeWorld,roomId as placeKey} from './playEnvelope.js'
 import {letterBox} from './letters.js'
+import {EventLedger} from './eventLedger.js'
  import {hydrate} from './affinity.js'
  let archive,archiveKey=''
  function rememberMail(rows,all=false){
@@ -16,7 +21,7 @@ import {letterBox} from './letters.js'
    archive?.save(toSave)
  }
  async function openMail(){
-   if(!S.epoch||S.guest||!S.me.id)return
+   if(!S.epoch||S.guest||S.demo||!S.me.id)return
    const key=JSON.stringify([S.epoch,S.me.id])
    if(archiveKey===key)return
    archiveKey=key
@@ -56,13 +61,20 @@ function rememberRoutes(actor,epoch,entries){
 const reads=new Map(), scheduled=new Map()
 let stream, meDue=0, worldDue=0, lastOnline=0
 export const readArchive=(path)=>read(path,true)
+let roomVersion=0
 async function read(path,optional=false) {
   if(S.guest&&path!=='world')return null
-  const requestGeneration=generation,cacheKey=generation+'/'+path
+  const requestGeneration=generation,cacheKey=generation+'/'+path+(path.startsWith('messages?channel=room')?'/'+roomVersion:'')
   if(reads.has(cacheKey))return reads.get(cacheKey)
   const query=(async()=>{
     const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),27000)
     try {
+      if(S.playing){
+        const data=await pilot.resource(path)
+        if(!data||requestGeneration!==generation)return null
+        S.lastSuccess=Date.now();S.bad.delete(path)
+        return {ok:true,data,observed_at:Date.now()/1000}
+      }
       const resp=await fetch('/api/'+path,{method:'GET',cache:'no-store',credentials:'omit',signal:controller.signal,
         redirect:'error',referrerPolicy:'no-referrer'})
       if(!resp.ok)throw Error('status')
@@ -73,7 +85,7 @@ async function read(path,optional=false) {
       S.bad.delete(path)
       return r
     }catch{
-      if(!optional&&!path.startsWith('inspect'))S.bad.add(path)
+      if(requestGeneration===generation&&!optional&&!path.startsWith('inspect'))S.bad.add(path)
       return null
     }finally{clearTimeout(timer);reads.delete(cacheKey)}
   })()
@@ -132,38 +144,47 @@ async function drain(){
   }
   pulling=false
 }
-function events(arr,live=false){
-  let changed=false
-  for(const e of arr||[]) {
-    if(!e||!e.id||!e.kind)continue
-    const existing=S.events.find(v=>v.id===e.id)
-    if(existing){
-      Object.assign(existing,{...e,...existing})
-      continue
-    }
-    S.events.push(e);changed=true
-    if(live&&!document.hidden)emit('event',e)
-  }
-  if(changed){
-    S.events.sort((a,b)=>Number(b.id)-Number(a.id))
-    S.events.length=Math.min(S.events.length,360);emit('history')
-  }
+const eventDate=e=>Number(e.observed)||parseTime(e.created_at||e.at)||0
+const ledger=new EventLedger()
+const newest=(a,b)=>eventDate(b)-eventDate(a)||Number(b.id)-Number(a.id)
+export function events(arr,live=false){
+  const {rows,notices}=ledger.ingest(arr,live&&!document.hidden,newest)
+  if(rows)S.events=rows
+  for(const [type,event] of notices)emit(type,event)
+  if(rows)emit('history')
 }
 async function refreshWorld(){
   const v=await read('world')
   if(!v)return false
-  if(S.epoch&&v.data.world_epoch&&S.epoch!==v.data.world_epoch){
-    resetEpoch();channels(true)
+  const rollover=!!(S.epoch&&v.data.world_epoch&&S.epoch!==v.data.world_epoch)
+  if(rollover){
+    if(S.playing){
+      stream?.close();stream=null;S.live=false
+      const actor=pilot.current()
+      if(actor)actor.cursor={epoch:v.data.world_epoch}
+    }
+    resetEpoch()
+    Object.assign(S,{me:{},d:{},self:{},zone:'',readAt:0,fx:{},org:''})
+    meDue=0
   }
-  S.world=v.data;S.worldAt=v.observed_at*1000;S.epoch=S.world.world_epoch
+  S.world=normalizeWorld(v.data);indexManualArt(S.world.manuals||[]);S.worldAt=v.observed_at*1000;S.epoch=S.world.world_epoch
   for(const p of [...S.world.actors||[],...S.world.orgs||[]])known(p)
   events(S.world.events)
   worldDue=Date.now()+30000
   emit('world')
+  if(rollover){
+    const run=generation
+    if(!S.guest)await refreshMe()
+    if(run!==generation)return false
+    channels(true)
+    if(S.initial)connect()
+  }
   return true
 }
 function resetEpoch(){
-  generation++;archive=undefined;archiveKey='';directRoutes.clear();sampled.clear()
+  ledger.reset()
+  indexManualArt([])
+  generation++;roomVersion++;queue.length=0;pending.clear();archive=undefined;archiveKey='';directRoutes.clear();sampled.clear()
   for(const timer of scheduled.values())clearTimeout(timer)
   scheduled.clear()
   S.messages.clear();S.detail.clear();S.detailsAt.clear();S.names.clear();S.events=[];S.unread.clear()
@@ -172,14 +193,18 @@ function resetEpoch(){
 async function refreshMe(){
   const v=await read('me')
   if(!v||!v.data?.me?.id)return false
-  const prev=S.zone, before=S.me
+  const prev=S.zone, before=S.me, previous=S.d
   if(before.id&&before.id!==v.data.me.id){location.reload();return false}
-  S.d=v.data;S.me=v.data.me;S.self=v.data.me_detail||{}
+  S.d=normalizeScene(v.data,previous);S.me=S.d.me
+  const cap=S.me.qi_max??S.me.qi_cap??S.me.breakthrough_qi
+  if(cap&&S.me.qi!=null&&!String(S.me.qi).includes('/'))S.me={...S.me,qi:S.me.qi+'/'+cap}
+  S.self=S.d.me_detail||{}
   S.fx=S.self.active_effects||{};S.zone=S.d.zone.id
   S.readAt=v.observed_at*1000
   if(S.away===S.zone)S.away=''
   if(!before.id&&S.initial)loadChannel('dm',false)
-  if(prev&&prev!==S.zone){
+  if(prev&&(prev!==S.zone||placeKey(previous)!==placeKey(S.d))){
+    roomVersion++
     S.messages.delete('room')
     S.unread.delete('room')
     emit('moved',{prev,to:S.zone})
@@ -197,16 +222,18 @@ async function refreshMe(){
     S.detail.set(id,val)
   }
   meDue=Date.now()+21000
-  emit('me',{prev,before})
+  emit('me',{prev,before,previous})
   if(S.me.guarding&&here().people?.some(p=>p.id===S.me.guarding))enqueue([S.me.guarding],'nearby',60000)
   enqueue([S.d.zone.inside,...equipped().map(x=>x.id)],'',160000)
   return true
 }
 export async function refresh(force=false){
-  if(S.syncing)return
+  if(S.syncing){if(force)S.repeatSync=true;return}
+  const identity=S.identitySerial
   S.syncing=true
   try{
     await Promise.all([!S.guest&&(force||Date.now()>meDue)?refreshMe():true,force||Date.now()>worldDue?refreshWorld():true])
+    if(identity!==S.identitySerial)return
     openMail()
     if(!S.initial&&(S.zone||S.world.zones)){
       S.initial=true
@@ -216,7 +243,12 @@ export async function refresh(force=false){
       if(!document.hidden)connect()
     }else if(!S.initial)emit('offline')
     emit('status')
-  }finally{S.syncing=false}
+  }finally{
+    if(identity===S.identitySerial){
+      S.syncing=false
+      if(S.repeatSync){S.repeatSync=false;queueMicrotask(()=>refresh(true))}
+    }
+  }
 }
 let marketRequest=0
 export async function contracts(scope=S.contractScope||{}){
@@ -248,14 +280,14 @@ export async function loadChannel(ch,notify=true){
   if(ch==='events')return
   if(!['room','dm','board','org'].includes(ch)||ch==='org'&&!S.org)return
   if(ch==='dm'&&!S.me.id)return
-  const key=channelKey(ch), room=S.zone, requestGeneration=generation
+  const key=channelKey(ch), room=roomVersion, requestGeneration=generation
   const res=await read('messages?channel='+ch+'&limit=50'+(ch==='org'?'&org_id='+encodeURIComponent(S.org):''))
-  if(requestGeneration!==generation||ch==='room'&&room!==S.zone)return
+  if(requestGeneration!==generation||ch==='room'&&room!==roomVersion||key!==channelKey(ch))return
   if(!res){
     emit('messages',{ch,failed:true});return
   }
   const oldRows=S.messages.get(key),old=new Set(oldRows?.map(m=>String(m.id)))
-  const rows=(res.data.messages||[]).sort((a,b)=>b.id-a.id)
+  const rows=(res.data.messages||[]).map(r=>normalizeMessage(r,S.me.id,ch)).sort((a,b)=>b.id-a.id)
   for(const r of rows)known(r)
   const fresh=rows.filter(m=>!old.has(String(m.id))&&m.id>(oldRows?.[0]?.id||0))
   if(ch==='dm'){
@@ -288,8 +320,9 @@ function instantMessage(e,ch){
   if(ch==='org'&&(!S.org||e.ref?.org_id&&e.ref.org_id!==S.org||!e.ref?.org_id&&S.me.orgs?.length!==1))return
   const key=channelKey(ch),previous=S.messages.get(key)||[]
   if(previous.some(m=>String(m.id)===String(mid)))return
-  const msg={id:mid,channel:ch,from_id:e.actor_id,from_name:e.from_name||e.ugc.author_name||identity(e.actor_id),
-    at:e.at,ugc:e.ugc,...(ch==='dm'?{target_id:e.target_id}:{})}
+  const msg={id:mid,channel:ch,from_id:e.actor_id,from_name:e.from_name||e.sender_name||e.ugc.author_name||identity(e.actor_id),
+    at:e.at,ugc:e.ugc,...(ch==='dm'?{target_id:e.target_id}:{}),
+    ...(e.verified_owner===true?{verified_owner:true}:{})}
   if(ch==='dm'){
     S.messages.set(key,mergeDirect(previous,[msg],directRoutes,S.me.id))
     rememberMail([msg]);emit('directIncoming',[msg])
@@ -312,8 +345,29 @@ function eventArrived(e){
 }
 function connect(){
   if(S.guest||stream||document.hidden)return
-  stream=new EventSource('/api/stream')
-  const parse=(type,fn)=>stream.addEventListener(type,e=>{
+  if(S.playing){
+    if(!pilot.auto||S.demo)return
+    const gen=generation
+    stream=pilot.stream(ev=>{
+      if(gen!==generation)return
+      S.live=ev!==null;emit('status')
+      if(ev===null)return
+      if(ev?.kind&&ev?.id){events([ev],true);eventArrived(ev)}
+      if(ev){
+        const personal=ev.actor_id===S.me.id||ev.target_id===S.me.id||!ev.kind||/combat|ambush|attack|round/.test(ev.kind)
+        const wait=personal?450:Math.max(1700,S.readAt+12000-Date.now())
+        plan(personal?'pilotActive':'pilot',wait,()=>{
+          const r=pilot.current()
+          if(!r||!pilot.auto||gen!==generation||!personal&&Date.now()-S.readAt<7500)return
+          r.force=true;refresh(true)
+        })
+      }
+    })
+    return
+  }
+  const channel=stream=new EventSource('/api/stream')
+  const parse=(type,fn)=>channel.addEventListener(type,e=>{
+    if(stream!==channel)return
     let obj
     try{obj=JSON.parse(e.data)}catch{return}
     if(obj)fn(obj)
@@ -339,19 +393,48 @@ function connect(){
     emit('status')
   })
   parse('world_event',ev=>{events([ev],true);eventArrived(ev)})
-  stream.onerror=()=>{S.live=false;emit('status')}
+  channel.onerror=()=>{if(stream===channel){S.live=false;emit('status')}}
 }
+// Discard every per-role cursor and delayed lookup before switching actors.
+on('changeView',()=>{
+  S.identitySerial=(S.identitySerial||0)+1
+  stream?.close();stream=null
+  queue.length=0;pending.clear()
+  meDue=worldDue=lastOnline=0
+  Object.assign(S,{me:{},world:{},d:{},self:{},fx:{},readAt:0,worldAt:0,epoch:'',initial:false,
+    syncing:false,repeatSync:false,zone:'',away:'',live:false,org:'',lastSuccess:0,selected:'',first:false})
+  S.bad.clear();S.seen.clear();resetEpoch()
+  emit('status')
+  refresh(true)
+})
+on('manualRefresh',({id,path,channel,paintOnly})=>{
+  if(pilot.current()?.id!==id)return
+  const r=pilot.current()
+  if(!paintOnly){r.updated=0;r.force=true}
+  refresh(true)
+  if(path==='say'||path==='messages/read'){
+    const ch=channel?.replace('anonymous_','')||'dm'
+    loadChannel(ch,false)
+  }
+  if(path==='contract'||path==='trade')contracts()
+})
+on('manualStream',()=>{
+  if(!S.playing)return
+  stream?.close();stream=null;S.live=false
+  if(pilot.auto){connect();refresh(true)}
+  emit('status')
+})
 export function start(){
   refresh(true)
   let hideTimer, lastBatch=Date.now()
   // Observe only visible equipment. One passive lookup per interval, skip while reading.
   setInterval(()=>{
-    if(document.hidden||!local()||S.panel||pulling||!document.getElementById('atlas').hidden)return
+    if(document.hidden||S.playing&&!pilot.auto||!local()||S.panel||pulling||!document.getElementById('atlas').hidden)return
     const actor=people().find(p=>p.id!==S.me.id&&Date.now()-(S.detailsAt.get(p.id)||0)>240000)
     if(actor)enqueue([actor.id],'nearby',240000)
   },7400)
   setInterval(()=>{
-    if(document.hidden)return
+    if(document.hidden||S.playing&&!pilot.auto)return
     refresh()
     if(Date.now()-lastBatch>(S.live?90000:39000)){
       channels(false);lastBatch=Date.now()
@@ -361,8 +444,9 @@ export function start(){
   document.addEventListener('visibilitychange',()=>{
     clearTimeout(hideTimer)
     if(document.hidden){
-      hideTimer=setTimeout(()=>{stream?.close();stream=null;S.live=false},45000)
+      hideTimer=setTimeout(()=>{stream?.close();stream=null;S.live=false},S.playing?0:45000)
     }else{
+      if(S.playing&&!pilot.auto)return
       if(S.initial){connect();channels(false)}
       refresh(true)
     }

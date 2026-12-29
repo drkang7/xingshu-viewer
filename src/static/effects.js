@@ -68,15 +68,19 @@ export function orbit(c,x,y,r,t,color,tilt=.22,intensity=1){
 }
 const rng=i=>frac(Math.sin(i*13.760+1.117)*34812.181)
 const dust=Array.from({length:212},(_,i)=>[rng(i+9),rng(i+215),rng(i+530),rng(i+900)])
-export function climate(c,w,h,t,cam,front,protectedArea){
-  const z=painting(),night=S.phase==='night',snow=snowFields.has(z),rain=stormFields.has(z)
+let cloudLayer=null,softPlate=null,lastCloud=null
+export function climate(c,w,h,t,cam,front,protectedArea,software=false,sample=null){
+  const z=sample?.painting??painting(),skyPhase=sample?.phase??S.phase
+  const wind=sample?.wind??breeze
+  const night=skyPhase==='night',snow=snowFields.has(z),rain=stormFields.has(z)
+  const indoors=z==='cave'||z?.startsWith('room_')
   const sand=sandFields.has(z),deep=z==='whale_deep'||z==='red_smokers',kiln=z==='star_kiln'
-  t=breeze.t
+  t=wind.t
   const ratio=Math.min(1.6,h/820)
   c.save()
   if(!front){
     c.globalCompositeOperation='screen'
-    if((night&&!deep&&!rain&&z!=='cave'&&z!=='jade_creek_mine')||z==='taixu_leyline'){
+    if((night&&!deep&&!rain&&!indoors&&z!=='jade_creek_mine')||z==='taixu_leyline'){
       for(let i=0;i<185;i++){
         const [x,y,b,s]=dust[i]
         const px=frac(x+t*.0007+cam.dx*.02)*w,py=(1-y*y)*h*.43
@@ -92,9 +96,27 @@ export function climate(c,w,h,t,cam,front,protectedArea){
         star(c,x,y,5,'#ffffff',sin(k*Math.PI))
       }
     }
-    if(!night&&!rain&&z!=='cave'){
-      const ox=w*(S.phase==='dusk'?.75:.36)+cam.dx*100
-      const sun=deep?'#72f6ff':kiln?'#ff7a36':S.phase==='dusk'?'#ffa348':S.phase==='dawn'?'#ffd3aa':'#fff3cb'
+    // Rays and cloud banks have no sharp edges. Group those broad washes
+    // on the software canvas, keeping stars, weather, wards and leaves on
+    // the full-resolution layer. The GPU path stays unchanged.
+    const sky=c
+    const cache=software&&!indoors
+    const refresh=!cache||!lastCloud||lastCloud.zone!==z||lastCloud.phase!==skyPhase||
+      lastCloud.width!==c.canvas.width||lastCloud.height!==c.canvas.height||
+      Math.abs(cam.dx-lastCloud.dx)>.006||Math.abs(cam.dy-lastCloud.dy)>.024||
+      Math.abs(t-lastCloud.t)>.147
+    if(cache&&refresh){
+      const s=Math.min(1,526/Math.max(w,h)),x=Math.ceil(s*w),y=Math.ceil(s*h)
+      cloudLayer??=document.createElement('canvas').getContext('2d')
+      softPlate??=document.createElement('canvas').getContext('2d')
+      c=cloudLayer
+      if(c.canvas.width!==x||c.canvas.height!==y){c.canvas.width=x;c.canvas.height=y}
+      c.setTransform(x/w,0,0,y/h,0,0);c.clearRect(0,0,w,h)
+      c.globalCompositeOperation='screen';c.globalAlpha=1
+    }
+    if(refresh&&!night&&!rain&&!indoors){
+      const ox=w*(skyPhase==='dusk'?.75:.36)+cam.dx*100
+      const sun=deep?'#72f6ff':kiln?'#ff7a36':skyPhase==='dusk'?'#ffa348':skyPhase==='dawn'?'#ffd3aa':'#fff3cb'
       for(let i=0;i<7;i++){
         const x=ox+w*(.1*sin(t*.08+i*.9)),end=x-w*(.36+.05*sin(.08*t+i))
         const d=w*(.008+rng(i)*.06)
@@ -105,15 +127,30 @@ export function climate(c,w,h,t,cam,front,protectedArea){
       }
       gleam(c,ox,h*.24,w*.34,h*.55,sun,.135)
     }
-    for(let i=0;i<9;i++){
+    for(let i=0;i<(indoors||!refresh?0:9);i++){
       const [x,y,b,s]=dust[i+94]
       const px=frac(x+t*(.006+.005*b)+cam.dx*.07)*w*1.42-w*.21
       gleam(c,px,h*(.47+y*.18+.03*sin(t*.33+s*9)+cam.dy*.08),w*.28,h*(.034+.06*b),night?'#96ccff':'#bfe5e3',.08+b*.076)
     }
-    for(let i=0;i<4;i++){
+    for(let i=0;i<(indoors||!refresh?0:4);i++){
       const x=(frac(t*.007+i*.255+cam.dx*.13)*1.67-.32)*w
       const y=h*(.43+.038*sin(t*.17+i*3.2)+i*.035)
       sprite(c,'embersFx3',x,y,w*.57,h*.156,night?.09:.114,0,'screen')
+    }
+    if(c!==sky){
+      const {width,height}=sky.canvas
+      if(softPlate.canvas.width!==width||softPlate.canvas.height!==height){
+        softPlate.canvas.width=width;softPlate.canvas.height=height
+      }
+      softPlate.globalCompositeOperation='copy'
+      softPlate.drawImage(c.canvas,0,0,width,height)
+      lastCloud={zone:z,phase:skyPhase,dx:cam.dx,dy:cam.dy,width,height,t}
+      c=sky
+    }
+    if(cache){
+      c.save();c.resetTransform()
+      if(!night&&z!=='taixu_leyline')c.globalCompositeOperation='source-over'
+      c.globalAlpha=1;c.drawImage(softPlate.canvas,0,0);c.restore()
     }
     if(z==='vent_bay'||deep||kiln){
       for(let i=0;i<15;i++){
@@ -145,7 +182,7 @@ export function climate(c,w,h,t,cam,front,protectedArea){
   const count=rain?(front?48:96):snow?(front?29:67):front?10:29
   for(let i=0;i<count;i++){
     const [x,y,b,s]=dust[i+(front?32:0)],k=(front?1.03:.54)*(.45+b)
-    const px=(frac(x+cam.dx*.04*k+(rain?-.064*t:.006*t+breeze.distance*(sand?.024:.008))*k+.008*cos(s*42+t*.37)))*w
+    const px=(frac(x+cam.dx*.04*k+(rain?-.064*t:.006*t+wind.distance*(sand?.024:.008))*k+.008*cos(s*42+t*.37)))*w
     const py=frac(y+cam.dy*.08*k+t*(rain?.37:snow?.042:sand?-.003:-.014)*k)*h
     const a=(.54+.39*sin(3*x+t*(.75+2*s)))*Math.min(1,py/120,(h-py)/110)
     if(rain){c.beginPath();c.moveTo(px,py);c.lineTo(px-6*k,py+17*k);line(c,'#cadeff',a*.31,.82);continue}
@@ -157,7 +194,7 @@ export function climate(c,w,h,t,cam,front,protectedArea){
       else{c.fillStyle='#fff8df';c.globalAlpha=a;c.fillRect(px,py,1.15+k,1.15+k)}
     }
   }
-  breeze.paint(c,front,night)
+  if(!indoors)wind.paint(c,front,night)
   c.restore()
 }
 export function link(c,a,b,t){

@@ -3,6 +3,9 @@ import {travel} from './scene.js'
 import {BOOK} from './bestiaryData.js'
 import {localBeasts,merge,observe,packBook,unpackBook} from './bestiaryModel.js'
 import {illustrate} from './beastArt.js'
+import {drawWild,wildIndex,warmWild} from './theatreWild.js'
+import {landscape} from './interior.js'
+import {zones as paintings} from './core.js'
 
 const lens=h('dialog','beastGuide')
 lens.id='beastGuide'
@@ -189,6 +192,53 @@ function locationRow(z,s){
     h('div','bg-notes',local.length?span(stale()?'上次同区':'此刻同区','bg-mint'):null,
       z.threats.length?[span('曾见'),...z.threats.map(tag)]:null,z.capacity.length?span('池上限 '+z.capacity.join('/')):null)),right)
 }
+// Each entry has an illuminated folio and a field view of the actual stage rig.
+// This preview has no network action, no combat events and no inferred stats.
+let fieldMode=false
+function specimen(node,name,habitat){
+  if(wildIndex(name)<0)return
+  const plate=node.querySelector('.bg-portrait')
+  const button=btn('bg-button bg-flip','观形',()=>{fieldMode=!fieldMode;show();emit('foley','page')})
+  let turn=0
+  async function show(){
+    const order=++turn
+    button.setAttribute('aria-pressed',String(fieldMode))
+    button.textContent=fieldMode?'看画谱':'观其形'
+    const label=node.querySelector('.bg-legend>span')
+    label.textContent=fieldMode?'形态演绎 · '+zoneLabel(habitat):'图像为美术演绎'
+    node.querySelector('.bg-field-view')?.remove()
+    plate.hidden=false
+    if(!fieldMode)return
+    const sheet=await warmWild(name).catch(()=>null)
+    if(order!==turn||!fieldMode||!node.isConnected)return
+    if(!sheet){fieldMode=false;show();return}
+    const art=paintings.includes(habitat)?habitat:landscape(S.world.zones?.[habitat])
+    const canvas=h('canvas'),ctx=canvas.getContext('2d')
+    canvas.width=canvas.height=720
+    const frame=h('div','bg-field-view',pic(art),canvas)
+    frame.setAttribute('aria-hidden','true')
+    node.append(frame)
+    plate.hidden=true
+    let last=0
+    const redraw=ms=>{
+      if(!frame.isConnected||!lens.open||order!==turn)return
+      const reduced=document.documentElement.dataset.calm==='on'||matchMedia('(prefers-reduced-motion: reduce)').matches
+      if(!document.hidden&&(!last||ms-last>=40)){
+        ctx.clearRect(0,0,720,720)
+        const t=ms/1000
+        const halo=ctx.createRadialGradient(0,0,1,0,0,225)
+        halo.addColorStop(0,'#091822b3');halo.addColorStop(1,'#09182200')
+        ctx.save();ctx.translate(366,545);ctx.scale(1,.15);ctx.fillStyle=halo;ctx.fillRect(-225,-225,450,450);ctx.restore()
+        drawWild(ctx,sheet,360,544,516,-1,t,{breath:reduced?0:1})
+        last=ms
+      }
+      if(!reduced)requestAnimationFrame(redraw)
+    }
+    requestAnimationFrame(redraw)
+  }
+  node.append(button)
+  show()
+}
 function renderPage(top){
   const saved=top?0:page.scrollTop
   const s=byId.get(picked)
@@ -207,6 +257,8 @@ function renderPage(top){
   const label=seen.has(picked)?'本机亲见':s.shared?'群友分享 · 待核':'实测底本'
   const species=h('div','bg-leaf',illustrate(picked,false),stamp(label),
     h('div','bg-legend',h('small','','山 海 异 兽 录'),h('h3','',picked),span('图像为美术演绎')))
+  const zone=s.zones.find(z=>z.id===district.value)||s.zones.find(z=>z.id===S.zone)||s.zones[0]
+  if(zone)specimen(species,picked,zone.id)
   const lines=h('div','bg-bio',h('div','bg-between',h('h4','','辨兽'),mark))
   if(picked.length>5)species.querySelector('h3').dataset.long='yes'
   const facts=h('div','bg-facts')
@@ -232,7 +284,8 @@ function renderPage(top){
   if(active.length){
     field.append(h('b','',stale()?'上次同区快照':'同区快照',' · ',zoneLabel(S.zone),' · ',new Date(S.readAt).toLocaleTimeString('zh-CN',{hour12:false})))
     for(const r of active)field.append(h('div','bg-notes',form[r.form],r.threat?tag(r.threat):'威胁未知',
-      span('余 '+(r.stock??'?')+' / '+(r.max??'?')),r.remaining_min!=null?span('余 '+r.remaining_min+' 分'):null))
+      span('余 '+(r.stock??'?')+' / '+(r.max??'?')),r.remaining_min!=null?span('余 '+r.remaining_min+' 分'):null,
+      r.id&&!stale()&&!S.guest?btn('bg-link','风险推演',()=>{lens.close();emit('play',{tab:'plan',body:{plan:'fight',target:r.id}})}):null))
   }else field.append(h('b','',s.shared?'群友线索，尚未亲见':'当前无同区快照'),
     h('p','','威胁会随修士实力变化。历史分布与兽池上限不能说明此刻还有多少只。'))
   lines.append(field)
@@ -285,8 +338,17 @@ function exchange(){
     shared=[];persist();lastKey='';reload();more.hidden=true;selectTab('all');say('已移除导入记录，亲见与星标保留。')
   })
   remove.disabled=!shared.length
+  const clear=btn('bg-link','清除个人见闻',()=>{
+    if(clear.dataset.again!=='yes'){
+      clear.dataset.again='yes';clear.textContent='确认清除本角色亲见与星标'
+      say('仅清除本角色亲见与星标。已导入的线索和当前实景保留。');return
+    }
+    mine=[];stars.clear();persist();lastKey='';reload();more.hidden=true;selectTab('all')
+    say(stored?'已清除历史亲见与星标，当前可见的兽池仍会自动记录。':'浏览器未能保存。')
+  })
+  clear.disabled=!mine.length&&!stars.size
   more.replaceChildren(h('p','','只交换兽名和地域编号。地域组合可能透露你去过的地方。群友分享不计入本机亲见。'),
-    h('div','bg-actions',share,btn('bg-button','读入群友兽谱',()=>file.click()),remove))
+    h('div','bg-actions',share,btn('bg-button','读入群友兽谱',()=>file.click()),remove,clear))
 }
 function open(detail={}){
   if(!lens.open){emit('closeAll');emit('closeModal')}

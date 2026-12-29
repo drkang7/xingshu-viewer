@@ -102,7 +102,7 @@ entry.title='以自己的身份接入 · 与观景道籍分开'
 entry.onclick=e=>{e.preventDefault();login()}
 if(session){
   entry.hidden=true
-  call('status').then(start,()=>{forget();entry.hidden=false})
+  call('status').then(binding=>start(binding,false),()=>{forget();entry.hidden=false})
 }
 function timeLabel(at){
   if(!at) return '已送达'
@@ -110,7 +110,7 @@ function timeLabel(at){
   if(isNaN(+date)) return at.slice(0,16)
   return date.toLocaleString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,month:'numeric',day:'numeric',timeZone:'Asia/Shanghai'})
 }
-function start(binding){
+function start(binding,opened=true){
   const buddy=binding.friend||''
   let rangeDraft=''
   document.title='器灵同游 · 星枢仙界'
@@ -293,7 +293,7 @@ function start(binding){
     }
   })
   entry.href='#soul'
-  entry.onclick=e=>{e.preventDefault();show(true)}
+  entry.onclick=e=>{e.preventDefault();if(!S.playing){emit('closeAll');show(true)}}
   function show(open){
     active=open;pane.hidden=!open;entry.hidden=open
     document.body.classList.toggle('sp-active',open)
@@ -578,12 +578,12 @@ function start(binding){
   }
   async function sync(manual=false){
     if(!session){info.textContent="同游已过期，请点断开后重新接入";loc=null;controls();return}
-    if(loading||busy||ticket||document.hidden||(!active&&!document.body.classList.contains('map-view')))return
+    if(S.playing||loading||busy||ticket||document.hidden||(!manual&&!active&&!document.body.classList.contains('map-view')))return
     loading=true;controls()
     info.textContent='正在同步神识…'
     try{
       const next=await call('panel')
-      if(ticket||busy) return
+      if(ticket||busy||S.playing) return
       if(loc&&(next.actor!==loc.actor||next.epoch!==loc.epoch)){location.reload();return}
       const scopeKey=JSON.stringify([next.actor,next.epoch])
       if(bound&&scopeKey!==bound){location.reload();return}
@@ -664,8 +664,15 @@ function start(binding){
     if(!thread.clientHeight||tab!=='dm'||!active)return
     if(!lastId)chat()
   }).observe(thread)
-  on('map',open=>{if(open)sync()})
-  show(true)
+  on('map',open=>{if(open&&!S.playing)sync()})
+  on('pilot',()=>{
+    if(S.playing){
+      if(active)show(false)
+      if(S.spiritZone){S.spiritZone=null;emit('spiritPosition',null)}
+    }else if(!loc)sync(true)
+  })
+  if(opened&&!S.playing)show(true)
+  else{active=false;pane.hidden=true;entry.hidden=false;sync(true)}
   document.addEventListener('visibilitychange',()=>sync())
   document.addEventListener('keydown',e=>{
     if(e.code==='Escape'&&active&&!busy&&!e.defaultPrevented&&pane.getClientRects().length&&!document.querySelector('#modal:not([hidden])')){
@@ -674,6 +681,7 @@ function start(binding){
     }
   })
   setInterval(async()=>{
+    if(S.playing)return
     if(!session||document.hidden||loading||busy||ticket||inboxBusy)return
     if(active||document.body.classList.contains('map-view')){sync(true);return}
     // Peek only at the user's own recent DM list. No read receipt or second event stream.

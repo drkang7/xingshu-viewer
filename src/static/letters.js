@@ -1,5 +1,5 @@
 // Only a signed-in reader can bind a box. Never mix worlds, identities or views.
-import {peerId,directPeer,UNSIGNED} from './direct.js'
+import {peerId,directPeer,UNSIGNED,letterEvidence} from './direct.js'
 
 const str=v=>typeof v==='string'?v:''
 const numeric=v=>/^[1-9]\d{0,19}$/.test(String(v))
@@ -30,9 +30,10 @@ function clean(row,actor,spirit){
   const data=row.ugc,ugc=typeof data==='string'?data:
     typeof data?.text==='string'?{text:data.text}:{fenced:str(data?.fenced)}
   const from_id=hidden?'':row.outgoing===true?actor:peerId(row.from_id)
+  const evidence=letterEvidence(row)
   return {id,at,anonymous,channel:'dm',from_id,from_name:hidden?'匿影来信':str(row.from_name),
     target_id:hidden?'':peerId(row.to_id)||peerId(row.target_id),to_name:hidden?'':str(row.to_name),
-    ugc,summary:str(row.summary)}
+    ugc,summary:str(row.summary),...(evidence?{cited_evidence:evidence}:{})}
 }
 export function letterBox(actor,epoch,spirit=false,onError=()=>{}){
   const key=peerId(actor)&&epoch?JSON.stringify([spirit?'soul':'viewer',String(epoch),actor]):''

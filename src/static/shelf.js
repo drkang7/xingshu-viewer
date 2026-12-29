@@ -1,3 +1,8 @@
+import {library} from './scrolls.js'
+import {copyCode,controls as viewerPreferences,details as exactData,resourcesBlock,worldCensus,lookup} from './lensSettings.js'
+import {itemPic} from './itemArt.js'
+import {interior,themes} from './interior.js'
+import {journalTitle,sourceName,chronicle} from './witness.js'
 import {updateSection} from './updates.js'
 import {$,S,h,btn,icon,pic,field,select,tag,row,section,empty,pageKeys,on,emit,stamp,plain,limit,ugc,hash,tax,parseTime,clamp,
   active,local,inside,here,vista,people,places,pools,where,zone,shelter,COMPANION,look,hasPeer,identity,bond,equipped,kinds,eventKind,toast} from './core.js'
@@ -37,7 +42,7 @@ function calcCanvas(width,height,fn,cls=''){
   return canvas
 }
 function listAction(name,meta,action,art,extra){
-  return btn('listAction',name,action,art?pic(art,'thumb'):null,
+  return btn('listAction',name,action,art instanceof Node?art:art?pic(art,'thumb'):null,
     h('div','',h('b','',name),meta?small(meta):null),extra||icon('forward',16))
 }
 function bar(percent){
@@ -74,6 +79,9 @@ function intro(){
   if(!me.id){body.append(empty('暂时无法看见本尊的灵枢。'));return}
   body.append(makeTabs([['','命盘'],['arts','八艺与教习']],filter,k=>{filter=k;body.scrollTop=0;rerender()}))
   if(filter==='arts'){craftSheet(body,{visit:travel,show:asItem});return}
+  body.append(h('div','chips',copyCode(me.id),S.playing&&!S.demo?btn('chip mini','编辑道籍',()=>emit('roles',{tab:'person'})):null,
+    btn('chip mini','切换角色',()=>emit('roles')),btn('chip mini','伤势与状态',()=>emit('play',{tab:'health'})),
+    S.playing?btn('chip mini','完整资料',()=>emit('play',{tab:'lookup',target:{id:me.id}})):null),exactData(S.d,'道籍与现场快照'))
   const companion=me.guarding
   const gifts=Number(me.starter_stones||0)
   body.append(h('div','heroFace',pic('portrait'),h('div','',h('h3','',me.name),h('p','',me.realm,'　',me.root),small(me.id))),
@@ -107,33 +115,13 @@ function intro(){
   }
   if(self.owned_places?.length)body.append(section('名下产业',self.owned_places.map(p=>listAction(p.name,where(p.zone_id)+(p.paused?' · 停摆':''),()=>asItem(p),material(p)))))
 }
-export function treasure(p){
-  const name=[p.name,p.display_name,p.key].join(' ')
-  if(/灵宠.*狐|寒霜灵狐/.test(name))return 'fox'
-  if(/照月灯|明灯|灯盏/.test(name))return 'things1'
-  if(/锁骨铃|清铃/.test(name))return 'jewelry0'
-  if(/项圈|项链/.test(name))return 'jewelry1'
-  if(/镣铐|手镯/.test(name))return 'jewelry2'
-  if(/踝|细链/.test(name))return 'jewelry3'
-  if(/披帛/.test(name))return 'jewelry4'
-  if(/轻纱衣/.test(name))return 'jewelry5'
-  if(/太虚镇世/.test(name))return 'jewelry6'
-  if(/废丹/.test(name))return 'jewelry7'
-  if(/铁矿|铁锭/.test(name))return 'jewelry8'
-  if(/剑|锋|刀|神兵|枪|戟/.test(name))return 'things0'
-  if(/纱|衣|裳|披|裙/.test(name))return 'things2'
-  if(/莲|花|lotus/.test(name))return 'things3'
-  if(/妖丹|demon_core/.test(name))return 'things5'
-  if(/丹|药|pill/.test(name))return 'things4'
-  if(/藻|kelp/.test(name))return 'things6'
-  if(/叶|茶|tea/.test(name))return 'things7'
-  if(/木薪|firewood/.test(name))return 'things8'
-  if(/卷|纸|书|诀/.test(name))return 'tools5'
-  if(/矿|玉|石|星髓晶|star_crystal/.test(name))return 'tools8'
-  return 'tools2'
-}
-const qualityNames=new Map(Object.entries({normal:'普通',common:'普通',fine:'优良',good:'良品',poor:'粗制',rare:'珍稀',epic:'史诗',legendary:'传说',perfect:'完美',excellent:'上品'}))
-function quality(it){return qualityNames.get(it?.quality)??(it?.quality||'品阶未显')}
+const actionLink=(name,command,desc='查看与操作')=>btn('inPlace',name,()=>emit('play',command),
+  h('span','',name),h('small','',desc+'  ›'))
+const playWith=(target,label)=>actionLink(label||'与其交互',{target},S.playing?'可用行动':'查看详情')
+const objectPic=(item,backup,cls='')=>['ground','resource','pool','array'].includes(item.typeKey)||item.item_key||item.id?.startsWith('it_')?
+  itemPic(item,cls,peek(item.id)):Object.hasOwn(themes,item.kind)?pic(interior(item,item.zone_id||active(),places(item.zone_id||active())),cls):pic(backup,cls)
+import {gradeName} from './settlement.js'
+function quality(it){return gradeName(it?.quality)||it?.quality||'品阶未显'}
 function truth(it){
   const a=it?.authenticity
   if(a===true||a==='genuine'||a==='authentic')return '真品'
@@ -177,9 +165,9 @@ function appraisal(item){
   const it=peek(item.id)
   const meta=it?.meta||{},props=meta.props||it?.props||item.props
   const label=truth(it||item),verified=label!=='未鉴'
-  const element=Object.hasOwn(elementNames,it?.element)?elementNames[it.element]:null
+  const element=Object.hasOwn(elementNames,it?.element)?elementNames[it.element]:({thunder:'雷',ice:'冰',wind:'风',lightning:'雷'})[it?.element]||null
   const out=h('div','appraisal',
-    h('div','relicHeader '+grade(item),h('div','pedestal',pic(treasure(item))),h('div','',
+    h('div','relicHeader '+grade(item),h('div','pedestal',itemPic(item,'',it)),h('div','',
       h('div','chips',item.eq?tag('穿戴中','jade'):null,item.bound?tag('绑定','blue'):null,tag(quality(it||item)),verified?tag(label,label==='赝品'?'red':'blue'):tag('未鉴'),element?tag(element+'行'):null),
       h('h3','',item.name||item.display_name),small(item.id+' · 持有 '+(item.qty??'—')))),
     h('div','metrics compact',badge('灵值',meta.val??it?.val??item.val),badge('战力',(meta.power??it?.power??item.power)!=null?sign(meta.power??it?.power??item.power):null),badge('真伪',verified?label:'未鉴')),
@@ -189,6 +177,16 @@ function appraisal(item){
   const extra=['synergy','synergies','conflict','conflicts','tags','effects'].map(k=>meta[k]??it?.[k]).filter(Boolean)
   if(extra.length)out.append(section('协同与冲突',extra.map(v=>note(describe(v)))))
   else out.append(small('尚无公开的协同或相冲记录。'))
+  out.insertBefore(playWith(item,'使用、交付与处置'),out.children[1])
+  const quick=(label,path,body)=>btn('chip mini',label,()=>emit('play',{path,body}))
+  const key={item_id:item.id}
+  const strip=h('div','item-command-strip',copyCode(item.id))
+  if(S.playing)strip.append(quick(item.eq?'卸下':'使用','use',{...key,mode:'auto'}))
+  if(S.playing&&!item.eq)strip.append(quick('装备','use',{...key,mode:'equip'}))
+  if(S.playing)strip.append(quick('探查鉴识','look',{target:item.id}),quick('交付','give',key),
+    quick('挂卖','contract',{...key,template:'sell',action:'offer'}))
+  out.insertBefore(strip,out.children[2])
+  out.append(exactData(it||item,'物品原始读数'))
   craftsmanship(out,it,radar)
   const inscription=ugc(it?.note_ugc||it?.note||item.note_ugc||item.note)
   if(inscription)out.append(section('题记',rule(inscription)))
@@ -196,11 +194,14 @@ function appraisal(item){
   if(other.length)out.append(section('器物铭记',other.map(([k,v])=>row(labelOf(k),describe(v)))))
   return out
 }
+let bagOrder='default'
 function inventory(){
   const bag=S.d.bag||[]
   const list=h('div','inventory'),preview=h('div','')
   const counts=h('div','chips',tag('共 '+bag.length+' 件'),tag('穿戴 '+equipped().length+' 件','jade'))
-  body.append(counts)
+  const sortBy=select([['default','原顺序'],['amount','数量优先'],['name','按品名'],['value','灵值优先'],['power','战力优先']],bagOrder,k=>{bagOrder=k;draw()},'行囊排序')
+  body.append(h('div','bagTools',counts,sortBy))
+  if(S.me.stones!=null)body.append(h('div','chips',tag('灵石 '+S.me.stones),tag('赠石 '+(S.me.starter_stones??0)),tag('流通 '+Math.max(0,S.me.stones-(S.me.starter_stones||0)),'jade')))
   function draw(){
     const arr=bag.filter(p=>{
       const it=peek(p.id),origin=truth(it)
@@ -213,12 +214,19 @@ function inventory(){
       if(filter==='other')return !['material','pill','mystery','pet'].includes(p.kind)
       return filter===p.kind
     })
+    if(bagOrder!=='default'){
+      const val=p=>{
+        const row=peek(p.id)||p,k=bagOrder==='amount'?'qty':bagOrder==='value'?'val':'power'
+        return Number(row.meta?.[k]??row[k]??p[k]??-Infinity)
+      }
+      arr.sort((a,b)=>bagOrder==='name'?plain(a.name).localeCompare(plain(b.name),'zh-CN'):val(b)-val(a))
+    }
     const current=arr.find(x=>x.id===selectedItem)||arr.find(p=>p.eq)||arr[0]
     selectedItem=current?.id||''
     const buttons=arr.map(p=>{
       const n=btn('slot '+grade(p)+(p.id===selectedItem?' picked':''),p.name,()=>{
         selectedItem=p.id;draw();preview.scrollIntoView({block:'nearest',behavior:'smooth'})
-      },pic(treasure(p)),p.eq?h('span','worn','佩'):null,h('span','qty','×'+p.qty),h('small','',limit(p.name,7)))
+      },itemPic(p,'',peek(p.id)),p.eq?h('span','worn','佩'):null,h('span','qty','×'+p.qty),h('small','',limit(p.name,7)))
       n.setAttribute('aria-pressed',String(p.id===selectedItem))
       return n
     })
@@ -261,25 +269,20 @@ function wheel(chosen){
   })
   return node
 }
+let bookSearch=''
 function practice(){
-  const manuals=S.self.manuals||[]
-  const all=S.world.manuals||[]
+  const manuals=S.self.manuals||[],all=S.world.manuals||[]
   const main=manuals.find(m=>m.equipped)
-  const key=element||main?.element||all.find(x=>x.id===main?.id)?.element||'wood'
-  const n=Math.max(0,elEntries.findIndex(([k])=>k===key))
-  const label=i=>elEntries[(i+5)%5][1]
-  body.append(h('div','chips',(S.fx.resonance||[]).map(v=>tag(v,'jade'))),wheel(n),
-    h('div','chips centered',tag(label(n)+' 生 '+label(n+1),'jade'),tag(label(n)+' 克 '+label(n+2),'red'),tag(label(n-1)+' 生 '+label(n)),tag(label(n-2)+' 克 '+label(n))),
-    small('环线相生，星线相克。光环标出已装配功法的五行。'))
-  const equippedSet=new Set(manuals.map(m=>m.id))
-  body.append(section('已习功法',manuals.map(m=>{
-    const k={...all.find(v=>v.id===m.id),...m}
-    return h('div','manual',h('div','titleRow',h('b','',m.name),tag((Object.hasOwn(elementNames,k.element)?elementNames[k.element]:k.element||'未显')+' · '+(m.slot==='xinfa'?'心法':'外功')),m.equipped?tag('运转','jade'):null),
-      row('参悟',m.comprehension+'%'),bar(m.comprehension),
-      small([k.qi_pct!=null?'吐纳 '+sign(k.qi_pct)+'%':'',k.power!=null?'战力 '+sign(k.power):''].filter(Boolean).join('　')))
-  }),!manuals.length?empty('尚无可见功法'):null))
-  const more=all.filter(m=>m.element===key&&!equippedSet.has(m.id))
-  if(more.length)body.append(section(label(n)+'行 · 全界功法',more.map(m=>row(m.name,'难度 '+m.difficulty+' · 战力 '+m.power+' · 吐纳 '+m.qi_pct+'%'))))
+  const key=main?.element||all.find(x=>x.id===main?.id)?.element||'wood'
+  const label=i=>elEntries[(i+5)%5][1],chart=h('div','')
+  function cycle(choice){
+    const n=elEntries.findIndex(([k])=>k===choice)
+    chart.replaceChildren(wheel(n),n<0?small('五行盘只标出五系相生相克。其余卷册可在书架查阅。'):
+      h('div','chips centered',tag(label(n)+' 生 '+label(n+1),'jade'),tag(label(n)+' 克 '+label(n+2),'red'),tag(label(n-1)+' 生 '+label(n)),tag(label(n-2)+' 克 '+label(n))))
+  }
+  cycle(!element||element==='all'||element==='known'?key:element)
+  body.append(h('div','chips',(S.fx.resonance||[]).map(v=>tag(v,'jade'))),chart,
+    library(manuals,all,element,id=>{element=id;cycle(id==='all'||id==='known'?key:id)},bookSearch,s=>{bookSearch=s}))
 }
 
 function membership(org){
@@ -383,7 +386,7 @@ function bazaar(){
     list.replaceChildren(...arr.map(x=>{
       const terms=x.terms||{}
       const card=h('article','record',h('div','titleRow',tag(type(x.template)),tag(...remaining(x.expires_at))),
-        h('h3','',contractTitle(x)),
+        h('div','contractItem',terms.item_key||terms.item_id||terms.display_name?itemPic(terms):null,h('h3','',contractTitle(x))),
         small(identity(x.creator_id)+' · '+(x.zone_id?where(x.zone_id):'全界')),
         h('div','contractTerms',...Object.entries(terms).filter(([k])=>k!=='item_key'||!terms.display_name).map(([k,v])=>row(labelOf(k),describe(v)))),
         x.place_id?row('挂牌场所',venue(x)):null,
@@ -391,6 +394,7 @@ function bazaar(){
         x.highest_bid?row('当前最高出价',describe(x.highest_bid)):null,
         x.delivery_zone?row('交付地',where(x.delivery_zone)):null,
         h('small','subtle','截至 '+(x.expires_at||'未显')+' · '+x.id))
+      card.append(playWith(x,'查看契约与履约'))
       return card
     }))
     if(!arr.length&&(S.contracts||S.marketState==='ready'))list.append(empty('未见相符的在列契约'))
@@ -424,7 +428,9 @@ function archive(){
       return
     }
     const d=peek(p.id)
+    const key=interior(p,p.zone_id,steles)
     reading.replaceChildren(h('div','titleRow',small(where(p.zone_id)),small(identity(p.owner_id))),
+      btn('stele-open','走近碑亭',()=>emit('placeArt',{item:p,key}),pic(key),h('span','','走近碑亭')),
       h('h3','',p.name),h('p','inscription',chapter(p)||(d?'碑身未见公开铭文。':'正从碑林取回原文…')),
       btn('text-action','查看碑址',()=>asItem(p),icon('pin',15),'查看碑址'))
   }
@@ -434,21 +440,26 @@ function archive(){
   draw()
   enqueue(steles.map(p=>p.id),'book',300000)
 }
+import {exchange,ledgerRow,isLedger} from './tracePanel.js'
+import {reviewTools,reviewButton} from './review.js'
+import {reelButton,photoTools} from './reel.js'
 function history(){
-  const list=h('div','timeline')
+  const list=h('div','timeline'),tape=reviewTools()
   const render=()=>{
-    const entries=S.events.filter(e=>(!filter||eventKind(e)===filter)&&matches(e.summary,where(e.zone_id),e.id,identity(e.actor_id)))
+    const entries=S.events.filter(e=>(!filter||(filter==='delta'?isLedger(e):filter==='me'?e.actor_id===S.me.id||e.target_id===S.me.id:eventKind(e)===filter))&&matches(e.summary,where(e.zone_id),e.id,identity(e.actor_id)))
+    tape.update(entries.filter(e=>!isLedger(e)))
     list.replaceChildren(...entries.map(e=>{
+      if(isLedger(e))return ledgerRow(e)
       const k=eventKind(e)
-      return btn('episode','回放 #'+e.id,()=>play(e,true),
+      return h('div','scene-take',btn('episode','回放 #'+e.id,()=>play(e,true),
         h('time','',stamp(e.at)),
-        h('div','',h('div','chips',tag(kinds[k],k==='battle'?'red':'jade'),small(e.zone_id?where(e.zone_id):'全界')),
-          h('p','',e.summary||e.kind),small('#'+e.id)),icon('play',17))
+        h('div','',h('div','chips',tag(journalTitle(e)||kinds[k],k==='battle'?'red':'jade'),small(e.zone_id?where(e.zone_id):'全界')),
+          h('p','',e.summary||e.kind),exchange(e),small(sourceName(e))),icon('play',17)),h('div','episode-actions',reviewButton(e),reelButton(e)))
     }))
     if(!entries.length)list.append(empty('此类高光还未出现'))
   }
-  toolbar(body,'检索事件、地点、道友或编号',[['','江湖诸事'],...Object.entries(kinds)],render)
-  body.append(small('按天道记录回映特效，场景与人物沿用当前快照。'),list)
+  toolbar(body,'检索事件、地点、道友或编号',[['','江湖诸事'],['me','只看与我相关'],['delta','物资与参悟变化'],...Object.entries(kinds)],render)
+  body.append(tape.bar,photoTools(),chronicle(),small('动作依据当时可见的记录演绎，缺少地点时借用当前布景。'),list)
   render()
 }
 
@@ -466,7 +477,7 @@ function surroundings(){
       const gear=(peek(p.id)?.equipped_visible||[]).map(x=>x.display_name)
       const meta=hum?[p.realm,p.in?places().find(x=>x.id===p.in)?.name:null,gear.join('、')].filter(Boolean).join(' · '):
         [groupNames[p.typeKey],p.stock!=null?'余 '+p.stock+' / '+p.max:null,p.tags?.join(' · '),p.to||p.target_zone_id?'至 '+where(p.to||p.target_zone_id):null].filter(Boolean).join(' · ')
-      return listAction(p.name,p.next_unit_sec?[meta,rowTimer(p)]:meta,()=>asItem(p),hum||beast?actorArt(p):material(p),p.id===COMPANION?tag('关注','blue'):null)
+      return listAction(p.name,p.next_unit_sec?[meta,rowTimer(p)]:meta,()=>asItem(p),hum||beast?actorArt(p):objectPic(p,material(p),'thumb'),p.id===COMPANION?tag('关注','blue'):null)
     }))
     if(land&&(!filter||filter==='land')&&matches('地契 营造 地税 空地 控脉 宗门 工料 地皮',where()))list.append(groundSheet(here().plots,S.d.zone))
     if(remote&&(!filter||filter==='people')&&matches('远眺 修士 身影 道友 游历',where())){
@@ -495,8 +506,17 @@ function examine(){
   const kind=shop?'商号':person?'道友':beast?'妖兽':groupNames[item.typeKey]||item.kind_name||'风物'
   const art=shop?'counter':person||beast?actorArt({...item,type:beast?'beast':item.type}):material(item)
   const title=item.name||item.display_name||item.id
-  const hero=h('div','inspectHero',pic(art),h('div','',h('div','chips',tag(kind),item.id===COMPANION?tag('关注','blue'):null),h('h3','',title),small(item.id)))
+  const hero=h('div','inspectHero',person||beast?pic(art):objectPic(item,art),h('div','',h('div','chips',tag(kind),item.id===COMPANION?tag('关注','blue'):null),h('h3','',title),small(item.id)))
   body.append(hero)
+  const direct=h('div','item-command-strip',copyCode(item.id))
+  if(S.playing&&person&&item.id!==S.me.id)direct.append(btn('chip mini','私信道友',()=>emit('compose',{channel:'dm',to:item.id}),'写私信'))
+  if(S.playing&&item.id)direct.append(btn('chip mini','探查鉴识',()=>emit('play',{path:'look',body:{target:item.id}})))
+  body.append(direct,exactData(item,'所见详情'))
+  if(!S.guest)body.append(playWith(item,shop?'查看货架与交易':person?'赠礼、传音与切磋':beast?'猎妖、驯服与观测':'此处可用行动'))
+  if(Object.hasOwn(themes,item.kind)){
+    const key=interior(item,item.zone_id||active(),places(item.zone_id||active()))
+    body.append(btn('insidePrint','欣赏场所绘卷',()=>emit('placeArt',{item,key}),pic(key),h('small','',themes[item.kind]+' · 欣赏绘卷')))
+  }
   const tools=h('div','chips')
   if(item.id===COMPANION)tools.append(btn('chip','赏道友绘卷',()=>emit('gallery','whale'),icon('expand',15),'赏道友绘卷'))
   if((person&&inZone)||(beast&&pools().some(p=>p.id===item.id&&p.stock>0)))tools.append(btn('chip solid','跟随',()=>focus(item.id),icon('focus',16),'镜头跟随'))
@@ -529,6 +549,7 @@ function examine(){
       if(item.kind==='portal'||item.typeKey==='portal')block.append(row('过路费',fee+' 灵石'))
       else if(['room','hall','venue'].includes(item.kind||item.typeKey))block.append(row('挂牌费率',tax(fee)))
     }
+    if(item.gate_broken)block.append(tag('门已破','red'))
     if(item.entry_policy)block.append(row('门禁',entryName(item.entry_policy)))
     if(item.parent_id)block.append(row('上层',item.parent_id))
     if(item.link_id)block.append(row('室内通路',item.link_id))
@@ -551,15 +572,18 @@ function examine(){
   }
 }
 function guide(){
-  body.append(section('云游录 · A',note('从左上角进入亲游，或点下方条目直达相应页面。演练与正式角色分开，亲游不会借用观景或器灵的身份。'),
-    ...[['home','此间与角色接入'],['map','山河与古秘境'],['train','修行与功法'],['make','造物与投料'],['combat','斗法与援护'],['org','宗门与营建'],['team','多角色指挥'],['chat','传音与群发']].map(([key,title])=>
-      btn('journey-link',title,()=>emit('journey',key),title,icon('forward',16)))))
+  body.append(viewerPreferences())
+  if(!S.guest)body.append(lookup())
+  body.append(worldCensus(),resourcesBlock())
+  body.append(section('实景游玩',row('切换身份','A · 观战、本人、离线演练'),row('随身行令','X · 造物、斗法、产业与队伍'),row('查找行动','行令内按 / ，可搜买地、渡气、冲关等用途'),row('剧场慢看','R · 空格暂停，左右逐帧，按住 Shift 快进或回退半秒'),row('留影','Z 截帧 · Shift + Z 开始或结束录制 · R 可录指定回演'),row('游戏音景','V 开关 · 右上角可单独调节四路音量'),
+    note('观战只读。切至本人号，点人物、行囊物品、地标或山河图目的地，按可用选项核对行动。按 R 回看见闻，回放不会重做操作。'),
+    btn('inPlace','切换角色',()=>emit('roles')),actionLink('查看行动',{tab:'home'}),actionLink('回看战报',{tab:'report'})))
 
   body.append(updateSection(),section('器灵同游',note('收起面板，点击左侧「器灵同游」，只填自己的 play_token。可展开获取指引。接入时只核对身份，发送消息和确认动作会真实影响游戏。点「断开」结束同游。')))
   if(S.guest){
     body.append(section('公开山河',note('这里仅展示天道公示的山河、风物和纪事。同区人数来自公开快照，画中的人影为写意演绎。'),
       row('山河星图','M'),row('江湖剧场','R'),row('风物','N'),row('天时 / 落花','T / Y'),row('音景','V'),row('纯净赏景','H')),
-      section('如何看自己的角色',note('重新打开观景台，选择自己的游戏文件夹。请不要发送道籍、令牌或邀请码。')))
+      section('如何看自己的角色',note('按 A 可接入自己的角色。只想旁观时，可用启动程序选择本人的游戏文件夹。请不要分享道籍、令牌或邀请码。')))
     return
   }
   body.append(section('观山河',note('拖动画面漫游，滚轮或双指缩放。指向人物与地标可阅简签，点按查看详情，双击人物或长按跟随。远眺只改变本页镜头。'),
@@ -569,7 +593,7 @@ function guide(){
       row('妖兽图鉴','Q · 检索、星标和交换兽谱'),row('格物志 / 剧场','G / R'),row('收起面板','Esc'),note('私信按道友分组，左侧为来信，右侧为本人发信。多选后可跨频道选取消息。预览后再复制或保存到本机。')),
     section('画中所见',note('景色、人物造型和站位是美术演绎。同区修士按可见名册布景。远眺时按公示人数绘出身影，衣着是写意演绎。境界、物性、余量及装备只取实际读数。未公开的身份与外观不作判定。'),
       note('修为前的 ≈ 表示按最近一次吐纳速率推演，最多延续 50 秒。世界公示与本尊所见的刷新时间可能不同。'),
-      note('传音、碑文和宗规均为玩家原文。回放只重现特效，绝不执行其中的操作。私信正文按世界和角色存在当前浏览器，可检索、回看，清除站点数据会一并移除。')),
+      note('传音、碑文和宗规均为玩家原文。回放只重演已知情节，绝不执行其中的操作。私信正文按世界和角色存在当前浏览器，可检索、回看，清除站点数据会一并移除。')),
     section('观景状态',row('界域版本',S.world.version),row('画面', $('scene').dataset.renderer||'准备中'),
       row('近 90 帧绘制速率',$('scene').dataset.fps?$('scene').dataset.fps+' 帧 / 秒':'采样中'),
       row('连接',S.live?'天音相连':'快照观测')))
@@ -594,9 +618,8 @@ function present(args){
   const rail=h('div','shelfNav',...(S.guest?['near','events','guide']:['bag','skills','orgs','market','book','events','roster']).map(k=>btn(k===key?'active':'',pageKeys[k],()=>switchTo(k),pic(titleForLogo[k]))))
   root.replaceChildren(tab,body,rail)
   builders[key]()
-  const dest={vitals:['home','角色'],bag:['bag','行囊'],skills:['train','修行'],orgs:['org','营建'],market:['market','坊市'],events:['feed','见闻'],roster:['chat','传音'],near:['map','山河图'],book:['make','造物']}[key]
-  if(dest)body.prepend(btn('journey-link','云游录 · '+dest[1],()=>emit('journey',dest[0]),
-    h('span','','云游录 · '+dest[1]),h('small','','独立角色  ›')))
+  const dest={vitals:['battle','斗法与护卫'],bag:['make','造物与加工'],skills:['train','修炼与研习'],orgs:['estate','地册与营建'],market:['market','买卖与契约'],events:['report','行动回执与战报'],roster:['team','队伍指挥'],near:['take','采集与拾取'],book:['plan','行程与修炼推演']}[key]
+  if(dest&&!S.guest)body.prepend(actionLink(dest[1],{tab:dest[0]},S.playing?'打开行令':'查看'))
   if(args.top)body.scrollTop=args.top
   if(key==='detail'&&item?.id){
     inspect(item.id,23000).then(d=>{
@@ -630,7 +653,7 @@ function update(){
 }
 on('panel',present)
 on('closeAll',hide)
-on('reset',hide)
+on('reset',()=>{hide();selectedItem=selectedOrg=selectedBook=bookSearch=element=query=filter=group='';back=target=null;bagOrder='default';logs.clear()})
 on('detail',id=>{
   if(S.panel==='book'&&id.startsWith('pl_')||S.panel==='orgs'&&id.startsWith('org_')||
     S.panel==='bag'&&id.startsWith('it_')||S.panel==='near'||S.panel==='detail'&&target?.id===id)update()

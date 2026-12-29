@@ -1,3 +1,4 @@
+import {interiors,currentInterior} from './interior.js'
 import {regions,landmarks,isShop} from './regions.js'
 import {census} from './vista.js'
 // The only DOM construction path for game content is a text node.
@@ -92,10 +93,10 @@ export function head(peer=false){
 }
 const images=new Map(), panoramas=[]
 export const nights=['spirit_market','central_plaza','cave','tea_house','herb_garden','qingyun_gate','azure_sword_peak','craft_valley','sunken_port','ancient_sword_tomb','lingxi_town','west_courier_town','beiguan_post']
-const known=new Set([...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','maple','pine','veil','fox','palm','handblade','daoSeal','museSea',
+const known=new Set([...interiors,...zones,...landmarks,...nights.map(z=>z+'_night'),'cave','shelter','counter','sprays','atlas','maple','pine','veil','fox','palm','handblade','daoSeal','museSea',
   ...['people','npc','crowd','adepts','guests','visitors','waveFx','embersFx'].flatMap(prefix=>[0,1,2,3].map(i=>prefix+i)),
   ...['things','tools','props','beasts','town','mount','jewelry'].flatMap(prefix=>Array.from({length:9},(_,i)=>prefix+i))])
-export const src=k=>known.has(k)?'/static/art/'+k+(['maple','pine'].includes(k)?'.png':'.webp'):''
+export const src=k=>interiors.includes(k)?'/static/art/rooms/'+k.slice(5)+'.webp':known.has(k)?'/static/art/'+k+(['maple','pine'].includes(k)?'.png':'.webp'):''
 export function pic(k,cls='') {
   if(k==='portrait'){const node=head();node.className=cls;return node}
   const n=h('img',cls);n.alt='';n.draggable=false
@@ -106,7 +107,7 @@ export function asset(k) {
   if(!known.has(k))return null
   if(!images.has(k)){
     // During cross-fades keep the current painting and one neighbour only.
-    if(zones.includes(k)||k==='cave'||k.endsWith('_night')){
+    if(interiors.includes(k)||zones.includes(k)||k==='cave'||k.endsWith('_night')){
       panoramas.push(k)
       while(panoramas.length>2)images.delete(panoramas.shift())
     }
@@ -205,7 +206,7 @@ export const places=(id=active())=>{
 export const pools=()=>local()?here().pools||[]:(S.world.pools||[]).filter(x=>x.zone_id===active())
 export const inside=()=>local()&&places().find(p=>p.id===S.d.zone?.inside)
 export const shelter=()=>local()&&S.d.zone?.protected&&String(S.d.zone.prot_src).startsWith('shelter:')
-export const painting=()=>inside()?.kind==='cave'?'cave':active()
+export const painting=()=>local()&&(currentInterior(S)||(shelter()?'room_sanctuary':''))||active()
 export const equipped=()=>S.d.bag?.filter(x=>x.eq)||[]
 export const bond=()=>hasPeer()&&local()&&people().some(p=>p.id===COMPANION)&&S.me.guarding===COMPANION&&
   S.fx.resonance?.some(x=>/小周天/.test(x))

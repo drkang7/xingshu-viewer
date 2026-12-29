@@ -4,12 +4,33 @@ import {vistaSlot} from './vista.js'
 import {Rig} from './rig.js'
 import {Performer,rest} from './motion.js'
 import {getLayers,paintLayers,solve} from './parts.js'
-import {gleam,orbit,climate,breeze,aura,link,spectacle,showEvent,endReplay} from './effects.js'
+import {gleam,climate,breeze,aura,link,spectacle,showEvent,endReplay} from './effects.js'
 import {enqueue,peek} from './data.js'
+import {landscape} from './interior.js'
+import {Theatre,rememberCast} from './theatre.js'
+import {StageOutput} from './theatreStage.js'
+import {prepareMovie} from './theatreMovie.js'
+import {drawProp,makeProp,meditationSeat,warmFurnishings} from './theatreRoom.js'
+import {classify} from './theatreEvents.js'
+import {drawWild,wildSprite} from './theatreWild.js'
+import {wornPet,companion} from './theatrePets.js'
+import {dressRoom,fitSuit} from './theatreDancer.js'
+import {env,phase,mix} from './theatrePoses.js'
 const {sin,cos}=Math
 const cam={dx:0,dy:0,tx:0,ty:0,zoom:1,tz:1,wind:0,follow:'',mx:0,my:0}
 const stage=$('scene'),light=$('light'),effects=$('effects'),under=light.getContext('2d'),over=effects.getContext('2d')
 const rig=new Rig($('souls'))
+const director=new Theatre()
+const capture=new StageOutput()
+// Subscriptions share one reusable canvas. Copy it in the callback to
+// retain an individual frame, then dispose when recording stops.
+export function observeStage(fn){return capture.subscribe(fn)}
+export async function takeMovie(ev,options){
+  // Preserve current appearances, but never reserve a live costume while
+  // resolving an actor who appears only in a historical event.
+  const wardrobe=new Map(appearance)
+  return prepareMovie(ev,p=>actorArt(p,0,wardrobe),options)
+}
 const pos=new Map(),bubbles=[],points=new Map(),timing=[]
 function profileFrame(now){
   const span=last?now-last:0
@@ -26,31 +47,32 @@ function profileFrame(now){
 let W=0,H=0,D=1,wide=0,bgW=0,bgH=0,lastKey='',built='',anim=0,rendering=true,board=[]
 let sequence=0,small=false,last=0,hovered='',lastHtml=0,isDrag=false,hold=null
 const propArt={portal:1,stele:0,garden:3,hall:8,venue:2,cave:2,pool:4,resource:6,array:7,ground:5}
-const propNames={shop:'商号',portal:'星门',stele:'碑林',garden:'药圃',hall:'山门',venue:'亭台',cave:'洞府',pool:'灵池',resource:'矿脉',array:'大阵',ground:'落物'}
+const propNames={shop:'商号',portal:'星门',stele:'碑林',garden:'药圃',hall:'山门',venue:'亭台',cave:'洞府',room:'内室',shelter:'避险堂',pool:'灵池',resource:'矿脉',array:'大阵',ground:'落物'}
 const animalArt=p=>{
   const name=p.name||''
   return /猿|猴/.test(name)?0:/狼|狐/.test(name)?1:/鹿|麒|冰魄/.test(name)?2:/鸟|鹰|凤|鹤|雀/.test(name)?3:/蛟|蛇|蟒/.test(name)?4:/蝎|蛛|甲|虫/.test(name)?5:/虎|豹/.test(name)?6:/龙/.test(name)?7:8
 }
-export function actorArt(p,index=0){
+export function actorArt(p,index=0,wardrobe=appearance){
   if(p.id===S.me.id)return look()
   if(p.id===COMPANION)return look(true)
   if(p.kind==='npc')return 'npc'+(/掌柜|商/.test(p.name)?3:/药|医/.test(p.name)?1:/守|卫/.test(p.name)?2:0)
   if(p.kind==='beast'||p.type==='beast')return /狐/.test(p.name)?'fox':'beasts'+animalArt(p)
-  return cast(p.id,p.gender)
+  return cast(p.id,p.gender,wardrobe)
 }
 const appearance=new Map()
 const extras=['people','visitors','guests','adepts','crowd'].flatMap(k=>[0,1,2,3].map(i=>k+i))
-function cast(id,gender){
-  if(appearance.has(id))return appearance.get(id)
+function cast(id,gender,wardrobe=appearance){
   const choices=extras.filter(k=>{
     if(k===look()||k===look(true))return false
     const female=['people1','people3','crowd1','crowd3','guests1','guests3','adepts1','visitors1','visitors3'].includes(k)
     return gender==='female'?female:gender==='male'?!female:true
   })
-  const avail=choices.filter(k=>![...appearance.values()].includes(k))
+  const current=wardrobe.get(id)
+  if(current&&choices.includes(current))return current
+  const avail=choices.filter(k=>![...wardrobe.values()].includes(k))
   const pool=avail.length?avail:choices
   const result=pool[hash(id)%pool.length]
-  appearance.set(id,result)
+  wardrobe.set(id,result)
   return result
 }
 function color(p){
@@ -94,10 +116,29 @@ const landings={
   abyss_ruins:{portal:[-.315,.782,.167],stele:[.361,.775,.15],hall:[-.413,.731,.155],venue:[.382,.683,.115]},
   tribulation_altar:{portal:[-.298,.756,.159],stele:[.331,.751,.142],venue:[.405,.77,.127]}
 }
+const roomId=v=>v?.id||v||''
+const currentRoom=()=>local()?roomId(S.d.zone?.inside):''
+function nearby(p,room){
+  if(!room)return true
+  const at=roomId(p.in||p.inside||p.place_id||p.in_place_id)
+  return at===room||at===true||p.same_place===true
+}
+function displayObject(p,room){
+  if(!room)return true
+  if((p.typeKey==='array'||p.typeKey==='ground')&&!roomId(p.in||p.inside||p.place_id||p.in_place_id))
+    return p.same_place!==false
+  if(p.id===room||roomId(p.parent_id)===room||nearby(p,room))return true
+  const entry=inside()||S.detail.get(room)
+  if(entry&&entry.parent_id===p.id)return true
+  return false
+}
 function layout(){
   if(!active())return
   const list=[]
-  const all=people().filter(p=>p.id&&p.id!==S.me.id)
+  const room=currentRoom()
+  if(room)warmFurnishings()
+  const all=people().filter(p=>p.id&&p.id!==S.me.id&&nearby(p,room))
+  stage.dataset.interior=room?'yes':'no'
   const whale=all.find(p=>p.id===COMPANION)
   const rest=all.filter(p=>p!==whale)
   const me=local()&&S.me.id
@@ -126,7 +167,7 @@ function layout(){
     let [u,v,size]=slots[i]||[(i%2?1:-1)*(.094+(j%cells+.25*(row%2))*.292/(cells-1)),
       middle-.021*row,.086-.012*row]
     if(small){u*=.77;v-=.064;size*=.9}
-    if(local()&&p.in!==S.d.zone?.inside&&S.d.zone?.inside){size*=.9;v-=.005}
+    if(room){u*=.93;v+=.035;size*=1.13}
     if(i>=12)v+=.013*sin(3.75*i)
     if(paired&&i>=4&&Math.abs(u)<.164)u+=u>0?.058:-.058
     list.push({data:p,id:p.id,kind:'actor',art:actorArt(p,i),u:u+(n%11-5)*.0017,v:v+(n%7-3)*.003,size:Math.max(.049,size)})
@@ -148,29 +189,35 @@ function layout(){
       list.push({...point,kind:'vista',wanderer:true,id:'@roaming/'+active()+'/'+j,data:remote,art})
     }
   }
-  const beasts=pools().filter(p=>p.type==='beast'&&(p.stock??p.available??1)>0)
+  const beasts=pools().filter(p=>p.type==='beast'&&(p.stock??p.available??1)>0&&nearby(p,room))
   beasts.forEach((p,i)=>list.push({data:p,id:p.id,kind:'beast',art:actorArt(p),u:[.307,-.316,-.38,.39][i%4],v:.753-(i%3)*.012,size:.116}))
   const groups=new Map()
   for(const p of objects()){
+    if(!displayObject(p,room))continue
     if(!groups.has(p.typeKey))groups.set(p.typeKey,[])
     groups.get(p.typeKey).push(p)
   }
   const anchors={shop:[.311,.798,.132],portal:[-.306,.615,.155],stele:[.331,.604,.143],garden:[.236,.648,.125],hall:[-.398,.646,.125],
-    venue:[.394,.625,.137],cave:[-.217,.61,.142],array:[-.153,.755,.103],resource:[.409,.76,.112],pool:[-.403,.721,.1],ground:[.27,.767,.08]}
+    venue:[.394,.625,.137],cave:[-.217,.61,.142],array:[-.201,.776,.116],resource:[.409,.76,.112],pool:[-.403,.721,.1],ground:[.27,.767,.08]}
   for(const [k,items] of groups){
     const p=items.find(x=>x.stock!=null)||items[0]
     const area=Object.hasOwn(landings,painting())?landings[painting()]:null
     const anchored=area&&Object.hasOwn(area,k)?area[k]:null
-    const [u,v,size]=anchored||(Object.hasOwn(anchors,k)?anchors[k]:[-.37,.62,.11])
+    const prop=makeProp(k,p,items,room,painting())
+    const chamber=!room?null:k==='array'?[-.202,.805,.139]:k==='ground'?[.172,.841,.087]:
+      p.id===room?[-.312,.705,.159]:p.parent_id===room?[.31,.683,.207]:
+      k==='room'||k==='cave'||k==='hall'?[.306,.714,.175]:null
+    const [u,v,size]=chamber||anchored||(Object.hasOwn(anchors,k)?anchors[k]:[-.37,.62,.11])
     const total=items.filter(x=>x.stock!=null).reduce((n,p)=>n+(Number(p.stock)||0),0)
     const hasStock=items.some(p=>p.stock!=null)
     // Keep the storefront clear of the lower left jade box and on the
     // road on portrait phones. Object hit areas use these same coordinates.
     const shop=k==='shop'
-    const propU=shop&&small?-.367*W/wide:small?u*.76:u
+    const propU=shop&&small?-.367*W/wide:small&&prop?
+      Math.sign(u)*(k==='array'?.31:.374)*W/wide:small?u*.76:u
     const propV=shop&&small?.624:small?v-.055:shop&&H<620?.742:v
-    const propSize=shop&&small?Math.min(.092,W/H*.158):small?size*.81:size
-    list.push({data:p,id:'group-'+k,kind:'object',art:material(p),u:propU,v:propV,
+    const propSize=shop&&small?Math.min(.092,W/H*.158):small&&prop?Math.min(size*.81,W/H*(k==='array'?.157:.21)):small?size*.81:size
+    list.push({data:p,id:'group-'+k,kind:'object',art:prop?null:material(p),prop,u:propU,v:propV,
       size:propSize,group:k,items,label:(propNames[k]||p.kind_name||'风物')+(hasStock?' '+total+(k==='garden'?' 株':''):items.length>1?' · '+items.length:'')})
   }
   const previousMarkers=new Map(board.map(p=>[p.id,p.node]))
@@ -179,7 +226,8 @@ function layout(){
   for(const p of board){
     p.seed=hash(p.id)%631/47
     p.color=color(p.data)
-    asset(p.art)
+    if(p.art)asset(p.art)
+    if(p.kind==='beast')wildSprite(p.data.name)
   }
   pos.clear()
   const signature=JSON.stringify(board.map(o=>[o.id,o.label,o.data.name,o.data.realm,o.data.stock,o.art]))
@@ -215,32 +263,51 @@ function moveBackdrop(){
   const layer=$('painting')
   layer.style.width=bgW+'px';layer.style.height=bgH+'px'
   // Keep the walking plane near the feet as the lens approaches the distant terrace.
-  const scale=1+(cam.zoom-1)*.5
+  const scale=1+(cam.zoom-1)*.5+director.camera
   const dx=cam.dx*wide*.397+cam.mx*7,dy=cam.dy*H*.22+cam.my*4-(scale-1)*H*.194
   const boundX=Math.max(0,(bgW*scale-W)*.5),boundY=Math.max(0,(bgH*scale-H)*.5)
   layer.style.transform='translate3d('+clamp(dx,-boundX,boundX)+'px,'+clamp(dy,-boundY,boundY)+'px,0) scale('+scale+')'
   $('wings').style.transform='translate3d('+(-cam.mx*10)+'px,'+(-cam.my*6)+'px,0) scale(1.036)'
 }
+// A full-screen DOM drop shadow on software rasterizers is redrawn for
+// every camera update. Bake the shadow once with the original foreground.
+function mountFringe(wrap,key){
+  wrap.classList.toggle('baked-shade',!rig.gl)
+  const image=pic(key)
+  wrap.append(image)
+  if(rig.gl)return
+  image.decode().then(()=>{
+    if(image.parentNode!==wrap||!image.naturalWidth)return
+    const pane=document.createElement('canvas')
+    pane.width=image.naturalWidth;pane.height=image.naturalHeight
+    const c=pane.getContext('2d')
+    c.shadowColor='#0003';c.shadowOffsetY=6;c.shadowBlur=20
+    c.drawImage(image,0,0)
+    wrap.replaceChildren(pane)
+  }).catch(()=>{})
+}
 export async function scenery(reset=false){
   if(!active())return
   if(reset){home(false);clearBubbles()}
   const bg=painting()
-  const initial=zones.includes(bg)||bg==='cave'?bg:null
+  const initial=zones.includes(bg)||bg==='cave'||bg?.startsWith('room_')?bg:landscape(zone())
   const k=S.phase==='night'&&nights.includes(initial)?initial+'_night':initial
-  const frame=shelter()?'shelter':bg==='spirit_market'||bg==='central_plaza'?'sprays':''
+  const frame=shelter()&&!bg.startsWith('room_')?'shelter':bg==='spirit_market'||bg==='central_plaza'?'sprays':''
   const wrap=$('wings')
   if(wrap.dataset.key!==frame){
     wrap.dataset.key=frame;wrap.replaceChildren()
-    if(frame)wrap.append(pic(frame))
+    if(frame)mountFringe(wrap,frame)
   }
   document.body.dataset.phase=S.phase
+  const version=++sequence
   $('painting').classList.toggle('lunar',k?.endsWith('_night')||false)
   layout()
   if(k!==lastKey){
-    const version=++sequence
-    const img=k?await artReady(k):null
+    let img=k?await artReady(k):null
     if(version!==sequence)return
-    if(!img){toast('这片地域暂无实景原画');$('painting').replaceChildren();return}
+    if(!img)img=await artReady(k?.startsWith('room_')?'cave':landscape(zone()))
+    if(version!==sequence)return
+    if(!img){toast('这片地域的原画暂未载入');return}
     const layer=$('painting')
     const prev=layer.lastElementChild
     const next=img.cloneNode()
@@ -251,6 +318,7 @@ export async function scenery(reset=false){
   }
   if(!$('intro').hidden){
     await Promise.all(board.filter(p=>p.main||p.whale).map(p=>artReady(p.art)))
+    dressRoom().then(()=>{for(const p of board)if(p.main||p.whale)fitSuit(p.art)})
     $('intro').classList.add('fade')
     setTimeout(()=>$('intro').hidden=true,650)
   }
@@ -308,12 +376,20 @@ function project(p,t){
 function draw(p,q,t){
   const {x,y,h}=q,isObj=p.kind==='object',beast=p.kind==='beast'
   if(x+h<0||x-h>W||y-h>H||y+h*.1<0)return
+  if(p.prop){drawProp(under,p.prop,q,t,rig.players.reduced);return}
+  if(p.main&&S.me.cult&&currentRoom())meditationSeat(under,q,painting(),S.phase)
   aura(under,q,t,false)
-  if(isObj&&p.group==='array')orbit(under,x,y-h*.29,h*.62,t,'#8decff')
   const dressed=p.kind==='vista'?'':p.main?equipped().map(i=>i.name).join(' '):(peek(p.id)?.equipped_visible||[]).map(x=>x.display_name).join(' ')
   const gauze=/轻纱|纱衣|星铃/.test(dressed)
   if(gauze)gleam(under,x,y-h*.5,h*.54,h*.76,'#ffbfd8',.42)
   const direction=p.u<0?1:-1
+  if(beast){
+    const animal=wildSprite(p.data.name)
+    if(animal){
+      drawWild(under,animal,x,y,h*1.14,direction,t+p.seed,{breath:rig.players.reduced?0:1})
+      return
+    }
+  }
   const flip=p.main||p.whale?(p.art==='pine'&&p.main||p.art==='maple'&&p.whale?-1:1):isObj?1:beast?-direction:['people1','people2','npc1','npc3','crowd1','visitors1','visitors3','guests0','guests3','adepts1','adepts3'].includes(p.art)?-direction:direction
   const rigMode=p.main?(S.me.cult?2:1):p.whale?3:isObj?0:4
   const di=(p.art==='maple'?-.021:p.art==='pine'?.061:0)*flip
@@ -337,12 +413,16 @@ function draw(p,q,t){
       gleam(over,px,py,h*.14,h*.14,'#ffdc74',.54+.18*cos(t*2.9))
     }
   }
-  if(p.main&&equipped().some(item=>/灵宠.*狐|寒霜灵狐/.test(item.name))){
+  const pet=p.main&&wornPet(equipped())
+  if(pet){
     const fh=h*(S.me.cult?.34:.278),fy=y+fh*.13
     const fx=Math.max(small&&cam.zoom<1.08?fh*.76+3:-Infinity,x-h*(S.me.cult?.442:.366))
-    gleam(under,fx,fy,fh*.8,fh*.175,'#5cddff',.47)
-    rig.draw({art:'fox',x:fx,y:fy-fh*.5,h:fh,mode:5,flip:-1,glow:.026,actorId:'companion-fox'})
-    q.pet={x:fx,y:fy,h:fh}
+    const fox=/灵宠.*狐|寒霜灵狐/.test(pet.name)
+    if(fox){
+      gleam(under,fx,fy,fh*.8,fh*.175,'#5cddff',.47)
+      rig.draw({art:'fox',x:fx,y:fy-fh*.5,h:fh,mode:5,flip:-1,glow:.026,actorId:'companion-fox'})
+    }
+    if(fox||companion(over,pet,fx,fy,fh*.915,1,t,{quiet:rig.players.reduced}))q.pet={x:fx,y:fy,h:fh}
   }
   aura(over,q,t,true)
 }
@@ -402,9 +482,14 @@ const cueHand=(what,intensity=1)=>{
 function firstPerson(t){
   if(look()==='veil')return
   const gear=equipped().map(p=>p.name).join(' ')
-  const blade=!S.me.cult&&/镇世|剑|神兵|锋|刃|刀/.test(gear)
+  const action=director.frame,beat=action?.beat,own=beat?.actor===S.me.id
+  const strike=own&&beat.family==='battle'&&!beat.aim&&!beat.timeout&&!beat.rejected&&
+    ['attack','hunt','kill','counter','strike','spar','rob','chase'].includes(beat.mode)
+  const parry=beat?.target===S.me.id&&beat.blocked&&beat.replyWeapon
+  const blade=(!beat||strike||parry)&&beat?.range!=='far'&&!S.me.cult&&
+    (/镇世|剑|神兵|锋|刃|刀/.test(gear)||!!beat?.weapon||!!parry)
   const art=blade?'handblade':'palm'
-  const h=Math.min(H*(blade?.42:.35),W*(small?.456:.312)),width=h*1.5
+  const h=Math.min(H*(blade?.42:.35),W*(small?.456:.312))
   const hand=asset(art)
   if(!hand)return
   const quiet=rig.players.reduced
@@ -415,27 +500,69 @@ function firstPerson(t){
   const p=quiet?rest():handMotion.advance(t-handTime,cam.wind)
   handTime=t
   const enter=quiet?0:Math.exp(-Math.max(0,t-handEntry)*8)
-  const scale=h/hand.naturalHeight
-  const x=W-width*.461+scale*(p.drift*2.65+cam.mx*15)
-  const y=H-h*.428+scale*(cam.my*9-p.rise*2.33-p.reach*.9)+h*.27*enter
   const sheet=getLayers(art,hand),bones=solve(sheet,p)
-  over.save()
-  over.translate(x,y)
-  over.globalAlpha=S.phase==='night'?.88:1
-  paintLayers(sheet,p,(img,cx,cy,r)=>{
-    over.save();over.translate(cx*scale,cy*scale);over.rotate(r)
-    over.drawImage(img,-img.width*scale*.5,-img.height*scale*.5,img.width*scale,img.height*scale)
-    over.restore()
-  },bones)
-  over.restore()
-  const b=bones.grip,px=x+(b.x+b.c*498-b.s*291-627)*scale,py=y+(b.y+b.s*498+b.c*291-418)*scale
-  if(!blade&&/照月灯|灯/.test(gear)){
-    const lightY=py-h*.31
-    gleam(over,px,lightY,h*.42,h*.46,'#ffcb73',.6)
-    const lamp=asset('things1')
-    if(lamp)over.drawImage(lamp,px-.225*h,lightY-.225*h,h*.45,h*.45)
+  const size=action?.stage,R=size?.right||W,B=size?.floor||H
+  const b=bones.grip,w=hand.naturalWidth,a=hand.naturalHeight
+  const at=(x,y)=>[b.x+b.c*x-b.s*y-w,b.y+b.s*x+b.c*y-a]
+  const end=blade?at(23,21):at(330,158),palm=blade?at(801,397):at(498,291)
+  const melee=blade&&(own||parry)&&action.contact
+  const restScale=Math.min(h,(size?.span||W)*(blade?.52:.48))/a
+  // The cropped edge of a sleeve stays outside the frame. Rotate about
+  // the wrist and solve the reach to the point struck in the live report.
+  function sample(u){
+    const thrust=own||parry?env(u,.227,.492,.562,.91):0
+    const wind=own?env(u,.044,.267,.325,.481):0
+    const recoil=beat?.target===S.me.id&&beat.hit?env(u,.485,.566,.611,.818):0
+    let angle=blade?.313*wind-.076*thrust:.129*recoil+.117*wind-.116*thrust
+    let scale=restScale*(1+.17*thrust-.036*wind)
+    const origin=(r,k)=>[R+Math.max(4,5+k*(p.drift*2.35+cam.mx*15-343*sin(r))),
+      B+Math.max(4,6+k*(cam.my*9-p.rise*2.33-p.reach*.9+Math.max(0,sin(r))*(blade?472:762)))+h*(.175*enter+recoil*.13)]
+    if(melee&&thrust>.001){
+      const contact=action.contact
+      let r=angle,k=scale
+      for(let n=0;n<5;n++){
+        const [x,y]=origin(r,k)
+        const dx=contact.x-x,dy=contact.y-y
+        r=Math.atan2(dy,dx)-Math.atan2(end[1],end[0])
+        k=Math.hypot(dx,dy)/Math.hypot(...end)
+      }
+      angle=mix(angle,r,thrust);scale=mix(scale,k,thrust)
+    }
+    const [x,y]=origin(angle,scale)
+    const project=([rx,ry])=>({x:x+(cos(angle)*rx-sin(angle)*ry)*scale,y:y+(sin(angle)*rx+cos(angle)*ry)*scale})
+    const tip=project(end),hand=project(palm)
+    return {x,y,hand,tip,scale,angle,p:{action:'sword',angle:Math.atan2(tip.y-hand.y,tip.x-hand.x)}}
   }
-  if(!blade&&S.me.cult)gleam(over,px,py,.26*h,.18*h,'#ffed9c',.39+p.rise*.025)
+  const pose=sample(action?.u||0)
+  const {x,y,scale,angle,hand:{x:px,y:py}}=pose
+  if(own&&action.actor.hidden){
+    Object.assign(action.actor,{hand:pose.hand,tip:pose.tip})
+    if(melee){
+      Object.assign(action.actor,{cameraBlade:true,kind:'blade',p:pose.p})
+      action.sample=sample
+    }
+  }
+  if(parry&&action.target?.hidden)
+    Object.assign(action.target,{hand:pose.hand,tip:pose.tip,kind:'blade',p:pose.p})
+  return ()=>{
+    over.save()
+    if(size){over.beginPath();over.rect(size.left,0,size.span,B);over.clip()}
+    over.translate(x,y);over.rotate(angle)
+    over.globalAlpha=S.phase==='night'?.88:1
+    paintLayers(sheet,p,(img,cx,cy,r)=>{
+      over.save();over.translate((cx-w/2)*scale,(cy-a/2)*scale);over.rotate(r)
+      over.drawImage(img,-img.width*scale*.5,-img.height*scale*.5,img.width*scale,img.height*scale)
+      over.restore()
+    },bones)
+    over.restore()
+    if(!blade&&/照月灯|灯/.test(gear)){
+      const lightY=py-h*.31
+      gleam(over,px,lightY,h*.42,h*.46,'#ffcb73',.6)
+      const lamp=asset('things1')
+      if(lamp)over.drawImage(lamp,px-.225*h,lightY-.225*h,h*.45,h*.45)
+    }
+    if(!blade&&S.me.cult)gleam(over,px,py,.26*h,.18*h,'#ffed9c',.39+p.rise*.025)
+  }
 }
 function occupied(x,y,w,h,rects){
   return rects.some(r=>x+w>r.x&&x<r.x+r.w&&y+h>r.y&&y<r.y+r.h)
@@ -443,11 +570,14 @@ function occupied(x,y,w,h,rects){
 function placeLabels(t){
   const rects=[]
   if(!S.clean){
-    rects.push({x:0,y:H-(small?180:197),w:small?W:Math.min(440,W*.34),h:200})
-    rects.push({x:small?W*.32:W*.44,y:H-(small?85:103),w:W*.66,h:105})
-    rects.push({x:0,y:0,w:W,h:small?115:124})
-    const lens=$('lens').getBoundingClientRect()
-    rects.push({x:lens.x-6,y:lens.y-6,w:lens.width+12,h:lens.height+12})
+    // Account for docked drawers and for the real height of long names.
+    const ui=document.querySelectorAll('#hud > :is(#vitals,#place,#utility,#lens,#nav,#mobileBag,#jade,#jadeMini),#shelf,#mail,#playDesk,#mode-dock,#mode-dock .watch-action,#interlude.visible')
+    for(const el of ui){
+      if(el.hidden)continue
+      const r=el.getBoundingClientRect()
+      if(r.width&&r.height&&getComputedStyle(el).visibility==='visible')
+        rects.push({x:r.left-5,y:r.top-5,w:r.width+10,h:r.height+10})
+    }
   }
   for(let i=bubbles.length-1;i>=0;i--){
     const b=bubbles[i],q=pos.get(b.id)||pos.get(S.me.id)||{x:W*.5,y:H*.51,h:H*.08}
@@ -457,9 +587,9 @@ function placeLabels(t){
     for(const shift of [0,1,-1,2,-2]){
       let x=clamp(q.x-w*.5+(w*.68*shift),12,W-w-12)
       let y=clamp(q.y-q.h-h-15,small?125:140,H-h-90)
-      for(let j=0;j<4;j++){
-        if(y>115&&!occupied(x,y,w,h,rects)){xy={x,y};break}
-        y-=h+7
+      for(const step of [0,-1,1,-2,2,-3]){
+        const top=y+step*(h+7)
+        if(top>8&&top+h<H-6&&!occupied(x,top,w,h,rects)){xy={x,y:top};break}
       }
       if(xy)break
     }
@@ -469,7 +599,8 @@ function placeLabels(t){
   for(const p of [...board].sort((a,b)=>Number(!!(b.main||b.whale))-Number(!!(a.main||a.whale)))){
     const q=pos.get(p.id)
     const show=!!q&&(p.main||p.whale||S.labels&&p.kind!=='vista'||p.id===hovered||p.id===cam.follow||
-      p.kind==='object'&&(!small&&['portal','stele','garden','array','resource','hall','pool','shop'].includes(p.group)||small&&['portal','garden'].includes(p.group)))
+      p.kind==='object'&&(!small&&(['portal','stele','garden','array','resource','hall','pool','shop'].includes(p.group)||
+        currentRoom()&&['cave','room','shelter'].includes(p.group))||small&&['portal','garden','array'].includes(p.group)))
     if(!show){if(p.node)p.node.hidden=true;continue}
     if(!p.node){
       const name=p.kind==='vista'?(p.wanderer?'游历身影':'远处修士'):p.data.name
@@ -478,8 +609,15 @@ function placeLabels(t){
     }
     p.node.hidden=false
     const w=p.node.offsetWidth,h=p.node.offsetHeight
-    const x=Math.round(q.x-w*.5),y=Math.round(p.main||p.whale?q.y+3:q.y-q.h-h-7)
-    if(x<3||x+w>W-4||y<4||y+h>H-10||occupied(x,y,w,h,rects)&&!p.main&&!p.whale){
+    let x=Math.round(q.x-w*.5),y=Math.round(p.main||p.whale?q.y+3:q.y-q.h-h-7)
+    const clear=(a,b)=>a>=3&&a+w<=W-4&&b>=4&&b+h<=H-10&&!occupied(a,b,w,h,rects)
+    if((p.main||p.whale)&&!clear(x,y)){
+      const above=Math.round(q.y-q.h-h-9),mid=Math.round(q.y-q.h*.46)
+      const spot=[[x,above],[Math.round(q.x+q.h*.24),mid],[Math.round(q.x-q.h*.24-w),mid]]
+        .find(([a,b])=>clear(a,b))
+      if(spot)[x,y]=spot
+    }
+    if(!clear(x,y)){
       p.node.hidden=true;continue
     }
     p.node.style.transform='translate3d('+x+'px,'+y+'px,0)'
@@ -488,7 +626,7 @@ function placeLabels(t){
 }
 function frame(now){
   anim=requestAnimationFrame(frame)
-  if(!rendering||S.journey||S.gallery||document.hidden||!active()||!W)return
+  if(!rendering||S.gallery||S.reviewing||document.hidden||!active()||!W)return
   // Panels obscure much of the stage. Prioritise interaction and keep the sky moving quietly.
   const browsing=S.panel||!$('mail').hidden
   const frameInterval=browsing||!rig.gl?32:W*H*D*D>1880000?15.7:11.2
@@ -497,6 +635,10 @@ function frame(now){
   const dt=Math.min(.1,(now-last)/1000)
   last=now
   const t=now/1000
+  director.update(now,W,H,rig.players.reduced)
+  if(rewatch&&!director.replay){
+    rewatch=false;document.body.classList.remove('watching')
+  }
   const target=cam.follow&&board.find(p=>p.id===cam.follow)
   if(target){
     cam.tx=-target.u*cam.tz
@@ -505,18 +647,20 @@ function frame(now){
   cam.tx=clamp(cam.tx,-.5*cam.tz,.5*cam.tz)
   cam.ty=clamp(cam.ty,-.33*cam.tz,.35*cam.tz)
   const k=1-Math.exp(-dt*(isDrag?31:7.8))
-  breeze.advance(dt,W,H,painting(),S.petals)
+  const backdrop=painting()
+  breeze.advance(dt,W,H,backdrop,backdrop==='cave'||backdrop.startsWith('room_')?0:S.petals)
   cam.wind=breeze.wind
   if(stage.dataset.petals!==String(breeze.leaves.length))stage.dataset.petals=String(breeze.leaves.length)
   cam.zoom+=(cam.tz-cam.zoom)*k;cam.dx+=(cam.tx-cam.dx)*k;cam.dy+=(cam.ty-cam.dy)*k
   moveBackdrop()
   under.clearRect(0,0,W,H);over.clearRect(0,0,W,H)
-  climate(under,W,H,t,cam,false,shelter())
+  climate(under,W,H,t,cam,false,shelter(),!rig.gl)
   rig.begin(t,S.phase,cam.wind)
   pos.clear()
   for(const p of board){
-    if(S.first&&p.main)continue
+    if(S.first&&p.main||director.claims(p.id))continue
     const q=project(p,t)
+    director.background(p,q)
     if(target&&target!==p){
       const nearFocus=cam.zoom>1.57
       const nearer=p.v>target.v+(nearFocus?.017:.087)
@@ -540,11 +684,15 @@ function frame(now){
   const settled=Math.abs(cam.zoom-cam.tz)<.003&&Math.abs(cam.dx-cam.tx)<.001&&Math.abs(cam.dy-cam.ty)<.001
   const state=settled?'settled':'moving'
   if(stage.dataset.camera!==state)stage.dataset.camera=state
-  if(S.first&&local())firstPerson(t)
   const a=pos.get(S.me.id),b=pos.get(COMPANION)
   if(a&&b&&bond())link(over,a,b,t)
   climate(over,W,H,t,cam,true,shelter())
   spectacle(over,W,H,now,pos)
+  const palm=S.first&&local()?firstPerson(t):null
+  if(director.frame)director.frame.handLayer=palm
+  director.draw(over,pos)
+  if(!director.frame)palm?.()
+  if(capture.listeners.size)capture.draw(t,stage,light,rig.node,effects,!rig.gl)
   if(now-lastHtml>(isDrag||Math.abs(cam.zoom-cam.tz)>.008?25:110)){
     if(!S.clean)placeLabels(now)
     lastHtml=now
@@ -555,8 +703,8 @@ function pick(x,y){
     const p=board[i],q=pos.get(p.id)
     if(!q)continue
     if(q.pet&&Math.abs(x-q.pet.x)<q.pet.h*.66&&y>=q.pet.y-q.pet.h&&y<=q.pet.y)return p.id
-    const rx=q.h*(p.kind==='object'||p.kind==='beast'?.45:p.main&&S.me.cult?.48:p.whale?.4:.23)
-    if(Math.abs(x-q.x)<Math.max(11,rx)&&y>=q.y-q.h&&y<q.y+4)return p.id
+    const rx=q.h*(p.prop?.width||(p.kind==='object'||p.kind==='beast'?.45:p.main&&S.me.cult?.48:p.whale?.4:.23))
+    if(Math.abs(x-q.x)<Math.max(11,rx)&&y>=q.y-q.h&&y<q.y+(p.prop?.cores?.247*q.h:4))return p.id
   }
   return ''
 }
@@ -613,46 +761,41 @@ function bubble({ch,msg}){
   bubbles.push({node,id:msg.from_id,end:performance.now()+9500})
   if(bubbles.length>4)bubbles.shift().node.remove()
 }
-let captionTimer, rewatch=false
-function dismissReplay(){
-  clearTimeout(captionTimer)
+let rewatch=false
+function dismissReplay(reset=false){
+  director.close(reset===true)
   rewatch=false
   $('interlude').classList.remove('visible')
   document.body.classList.remove('watching')
   endReplay()
 }
 export function play(ev,replay=false){
-  if(!ev||(!replay&&(rewatch||!local()||!rendering||S.gallery)))return
-  const kind=eventKind(ev)
-  const mine=ev.actor_id===S.me.id||ev.target_id===S.me.id||ev.visibility==='private'
+  if(!ev||(!replay&&(!local()||!rendering||S.gallery||S.reviewing)))return
+  const dir=classify(ev)
+  const kind=dir.family
+  const mine=ev.actor_id===S.me.id||ev.target_id===S.me.id||ev.visibility==='private'||['action','snapshot','observation','rehearsal'].includes(ev.source)
   if(!replay&&!mine&&ev.zone_id!==S.zone&&kind!=='rift')return
+  if(!replay&&rewatch&&!(mine&&kind==='battle'))return
   if(replay){
     emit('closeAll')
     if(ev.zone_id&&S.world.zones?.[ev.zone_id]&&active()!==ev.zone_id)travel(ev.zone_id)
     else {S.first=false;home(false);emit('view')}
-    clearBubbles()
+    clearBubbles();endReplay()
     rewatch=true
     document.body.classList.add('watching')
   }
-  const anchor=kind==='letter'||kind==='gift'?ev.target_id||ev.actor_id:ev.actor_id
-  respond(ev,replay)
-  const duration=showEvent(ev,anchor,replay)
-  if(!S.clean&&(kind!=='letter'||replay)){
-    const n=$('interlude')
-    n.replaceChildren()
-    if(replay){
-      const meta=h('span','replayMeta','回映　·　'+kinds[kind]+'　·　'+(ev.at||'#'+ev.id))
-      const bar=h('i','filmTime')
-      n.append(meta,bar)
-      bar.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration,fill:'forwards'})
-    }
-    n.append(h('span','',(ev.zone_id?where(ev.zone_id)+'　':'')+limit(ev.summary||kinds[kind],68)))
-    n.classList.add('visible')
-    clearTimeout(captionTimer);captionTimer=setTimeout(()=>{
-      n.classList.remove('visible')
-      if(replay){rewatch=false;document.body.classList.remove('watching')}
-    },replay?duration:3000)
+  const focus=replay||mine&&dir.key!=='world_event'
+  if(focus){
+    if(director.submit(ev,replay,actorArt))respond(ev,replay)
+    return
   }
+  // A bystander's gesture stays at its actual depth. It must not pull the
+  // camera away from the active player, interrupt a report or replay twice.
+  if(director.running)return
+  const anchor=kind==='letter'||kind==='gift'?ev.target_id||ev.actor_id:ev.actor_id
+  if(kind!=='rift'&&!board.some(p=>p.id===anchor))return
+  respond(ev,false)
+  if(['letter','gift','battle','smoke','rift','forge','break'].includes(kind))showEvent(ev,anchor,false)
 }
 let tapTimer,downTime,pinch=0
 const distance=()=>{
@@ -661,11 +804,22 @@ const distance=()=>{
 export function startScene(){
   resize();window.addEventListener('resize',resize)
   on('lookChanged',()=>{appearance.clear();rig.players.clear();if(S.initial)layout()})
-  on('ready',()=>scenery(true))
-  on('me',({prev})=>{if(S.initial)scenery(prev!==S.zone)})
+  on('ready',()=>{rememberCast(S.d);scenery(true)})
+  on('me',({prev,previous}={})=>{
+    if(S.initial)scenery(prev!==S.zone)
+    director.snapshot(previous,play)
+  })
+  on('playLayout',()=>{director.lastMeasure=-Infinity})
   on('world',()=>{if(S.initial)layout()})
   on('phase',()=>scenery(false))
   on('event',ev=>play(ev))
+  // The original live event already triggered its gestures. A later report
+  // may add a full exchange or a result; let the queue splice in that part.
+  on('eventDetail',ev=>{
+    if(!local()||!rendering||S.gallery||S.reviewing||rewatch)return
+    if(ev.actor_id!==S.me.id&&ev.target_id!==S.me.id&&ev.visibility!=='private')return
+    director.submit(ev,false,actorArt)
+  })
   on('message',entry=>{
     bubble(entry)
     if(!local()||S.gallery||!rendering||rewatch)return
@@ -675,13 +829,13 @@ export function startScene(){
       spoken(m.id,m.from_id,m.to_id||m.target_id,entry.ch)
     }
   })
-  on('clean',()=>{clearBubbles();hideTip();if(!rewatch)$('interlude').classList.remove('visible')})
+  on('clean',()=>{clearBubbles();hideTip()})
   on('panel',()=>{if(rewatch)dismissReplay()})
-  on('moved',dismissReplay)
-  on('reset',dismissReplay)
+  on('moved',()=>{if(!director.inMotion||rewatch)dismissReplay();clearBubbles()})
+  on('reset',()=>dismissReplay(true))
   on('gallery',()=>{dismissReplay();clearBubbles();hideTip();timing.length=0;last=0})
-  on('map',show=>{rendering=!show;timing.length=0;last=0;hideTip()})
-  on('reset',()=>{clearBubbles();voiced.clear();rig.players.clear();handMotion=new Performer('cat');handTime=-1})
+  on('map',show=>{rendering=!show;timing.length=0;last=0;hideTip();if(show)dismissReplay()})
+  on('reset',()=>{clearBubbles();voiced.clear();appearance.clear();rig.players.clear();handMotion=new Performer('cat');handTime=-1})
   on('focus',focus)
   stage.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-clamp(e.deltaY,-150,150)*.0015),e.clientX,e.clientY)},{passive:false})
   stage.addEventListener('pointerdown',e=>{

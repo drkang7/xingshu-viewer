@@ -34,7 +34,7 @@ function sync(){
   }else if((target(prefs.follow)||'!none')!==COMPANION)apply()
   if(S.initial&&first){
     first=false
-    open()
+    if(!S.demo&&!S.playOpen&&!S.d?.combat&&!document.querySelector('dialog[open]'))open()
   }
 }
 function open(){

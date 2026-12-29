@@ -21,7 +21,7 @@ export class Players{
   }
   begin(now,wind){
     this.clock=now;this.weather=wind;this.paintOrder=0
-    this.reduced=flat?.matches||false
+    this.reduced=!!flat?.matches||globalThis.document?.documentElement?.dataset.calm==='on'
     let cat=null,whale=null
     for(const [id,a] of this.actors){
       if(now-a.last>15){this.actors.delete(id);continue}

@@ -2,5 +2,7 @@
 *.webp binary
 *.woff2 binary
 *.png binary
-src/yunyou/app.js -diff -text linguist-generated=true
-src/yunyou/app.css -diff -text linguist-generated=true
+*.mp3 binary
+src/static/pilotProtocol.js linguist-generated=true
+src/static/playRules.js linguist-generated=true
+src/static/reelWriter.js linguist-generated=true

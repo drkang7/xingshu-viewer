@@ -58,7 +58,7 @@ function choose(k){
     if(chosen)b.focus({preventScroll:true})
   }
   anchor=performance.now()
-  if(!reduce.matches){
+  if(!(reduce.matches||S.calm)){
     rig.node.animate([{opacity:.08},{opacity:1}],{duration:480,easing:'ease-out'})
     mark.animate([{opacity:0},{opacity:1}],{duration:640})
   }
@@ -86,11 +86,11 @@ function toggleLens(){setZoom(dest>.3?0:1,true)}
 function render(now){
   if(!dialog.open)return
   loop=requestAnimationFrame(render)
-  if(document.hidden||!W||!H||now-last<(reduce.matches?160:13.3))return
+  if(document.hidden||!W||!H||now-last<((reduce.matches||S.calm)?160:13.3))return
   const dt=Math.min(.083,(now-last)/1000)
   last=now
-  const t=reduce.matches?2:now/1000,s=reduce.matches?1:clamp((now-anchor)/580,0,1)
-  const k=reduce.matches?1:1-Math.exp(-dt*9.4)
+  const t=(reduce.matches||S.calm)?2:now/1000,s=(reduce.matches||S.calm)?1:clamp((now-anchor)/580,0,1)
+  const k=(reduce.matches||S.calm)?1:1-Math.exp(-dt*9.4)
   z+=(dest-z)*k
   sx+=(panX-sx)*(drag?.pan?.84:k);sy+=(panY-sy)*(drag?.pan?.84:k)
   if(Math.abs(z-dest)<.003)z=dest
@@ -138,7 +138,7 @@ dialog.onpointerdown=e=>{
   const hit=rig?.players.hit(x,y)
   drag={x,y,panX,panY,pan:dest>.16&&(!hit||!['head','hair','tip','tail','middle','leftEar','rightEar','pin','jewel'].includes(hit.part)),hit}
   rig?.players.pointer(x,y,false,true)
-  if(hit&&!reduce.matches&&(hit.zone!=='touch'||['head','hair','jewel','pin','locks'].includes(hit.part))){
+  if(hit&&!(reduce.matches||S.calm)&&(hit.zone!=='touch'||['head','hair','jewel','pin','locks'].includes(hit.part))){
     const side=hit.part==='leftEar'?-1:hit.part==='rightEar'?1:Math.sign(hit.dx)||1
     hit.a.brain.hold(hit.zone,hit.dx,hit.dy,side)
   }

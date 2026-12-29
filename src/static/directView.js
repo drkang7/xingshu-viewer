@@ -1,3 +1,5 @@
+import {signThread} from './attachment.js'
+import {enclosure} from './attachment.js'
 import {pastCorrespondents} from './affinity.js'
 import {ledger} from './mailbox.js'
 import {reading,atEnd,anchor,restore} from './reading.js'
@@ -83,7 +85,7 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
   function goto(t,mid=''){
     const change=peer!==t.peer||narrow.matches&&!showing
     peer=t.peer;showing=true;focusId=mid
-    if(title(t)===t.peer&&peerId(t.peer)){
+    if(title(t)===t.peer&&peerId(t.peer,S.me.id)){
       inspect(t.peer,300000).then(d=>{if(d&&peer===t.peer){render(true);notify()}})
     }
     render(!change&&!mid)
@@ -141,10 +143,11 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     const outgoing=mine(r),name=outgoing?S.me.name:title(t)
     const meta=h('div','dm-meta',h('time','',stamp(r.at).slice(0,5)),h('small','','#'+r.id))
     if(r.anonymous)meta.prepend(h('small','',outgoing?'隐去落款':'未署名'))
+    else if(!outgoing&&r.verified_owner===true)meta.prepend(h('span','dm-special','已认证主人'))
     const text=h('div','dm-text',body(r))
     text.dir='auto'
     const node=h('article','dm-message '+(outgoing?'outgoing':'incoming'),
-      avatar(r.from_id||UNSIGNED,name),h('div','dm-stack',text,meta))
+      avatar(r.from_id||UNSIGNED,name),h('div','dm-stack',text,!selecting()?enclosure(r):null,meta))
     node.dataset.mid=r.id
     node.setAttribute('aria-label',plain((outgoing?'我':name)+' · '+(r.at||'')))
     if(matched)node.classList.add('match')
@@ -182,6 +185,8 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
      const pin=btn('post-switch','置顶会话',()=>{box.toggle(t.peer);render(true);notify()},box.pinned(t.peer)?'取消置顶':'置顶')
     pin.setAttribute('aria-pressed',String(box.pinned(t.peer)))
     head.append(pin)
+    const receipt=signThread(t.rows)
+    if(receipt)head.append(receipt)
     if(!t.rows.length){
        reader.show([empty('曾往来 '+t.count+' 条。旧存档只记录了往来编号，未保存正文。收到新信后会在此续存。')],null,false)
        return
@@ -198,7 +203,13 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     const previous=pane.drawn
      const signature=[title(t),S.me.name,S.look,query,focusId].join('\n')
      if(same&&keep&&!selecting()&&previous?.signature===signature&&previous.rows.length===t.rows.length&&
-        previous.rows.every((r,i)=>r.id===t.rows[i].id&&r.at===t.rows[i].at&&r.from_id===t.rows[i].from_id&&body(r)===body(t.rows[i])))return
+        previous.rows.every((r,i)=>{
+          const next=t.rows[i]
+          return r.id===next.id&&r.at===next.at&&r.from_id===next.from_id&&body(r)===body(next)&&
+            r.verified_owner===next.verified_owner&&r.unread===next.unread&&r.recovered===next.recovered&&
+            r.evidence_id===next.evidence_id&&
+            JSON.stringify(r.cited_evidence||r.ref?.cited_evidence)===JSON.stringify(next.cited_evidence||next.ref?.cited_evidence)
+        }))return
      pane.drawn=selecting()?null:{signature,rows:t.rows}
      const fragment=document.createDocumentFragment()
     let day='',focus=null
@@ -254,5 +265,5 @@ export function createInbox({open,blank,selecting,selected,mark,notify}){
     drawThread(current,keep);readBottom()
   }
   narrow.addEventListener('change',()=>render(true))
-  return {mount,render,compact,reset,incoming,recount,release:()=>{pane=null}}
+  return {peer:()=>pane&&(!narrow.matches||showing)?peerId(displayed,S.me.id):'',mount,render,compact,reset,incoming,recount,release:()=>{pane=null}}
 }

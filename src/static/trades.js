@@ -1,3 +1,5 @@
+import {itemPic} from './itemArt.js'
+import {emit} from './core.js'
 import {S,h,btn,pic,tag,icon,row,section,empty,where,identity,ugc,plain,field,select,shops,active} from './core.js'
 
 const arts=new Map(Object.entries({
@@ -35,9 +37,10 @@ export function lesson(l,{visit,show}){
   const mats=Object.entries(l.mats||{})
   const sheet=h('article','record lesson',
     h('div','titleRow',tag(arts.get(l.track)||l.track||'教习','jade'),small(l.branch)),
-    h('h3','',l.product||l.target||l.branch),
+    h('div','itemArtLine lessonArt',itemPic({kind:'lesson',track:l.track},'small'),
+      h('h3','',l.product||l.target||l.branch),l.target?itemPic({key:l.target,name:l.product,track:l.track},'small'):null),
     row('教习',l.instructor),
-    row('所需材料',mats.map(([k,n])=>itemName(k)+' × '+n).join('　')||'未列明'),
+    row('所需材料',mats.length?h('span','lessonMats',mats.map(([k,n])=>h('span','itemArtLine',itemPic({key:k,kind:'material'},'tiny'),itemName(k)+' × '+n))):'未列明'),
     l.pools?.length?row('采集点',l.pools.join(' · ')):null,
     l.hint?note(markedText(l.hint)):null)
   const links=h('div','chips')
@@ -97,6 +100,8 @@ export function shopInfo(body,d,{visit}){
     row('商号公账',val(d.npc_cash_stones,' 灵石')),
     d.market?.index!=null?row('市价指数',d.market.index):null,
     profile.steward_id?row('掌柜',identity(profile.steward_id)):null))
+  if(!S.guest&&d.id)body.append(btn('inPlace','此处交易',()=>emit('play',{tab:'shop',target:{...d,kind:'shop'}}),
+    '柜台交易',h('small','',S.playing?'议价与选购 ↗':'查阅货架')))
   const search=h('div','toolbar'),tables=h('div','shopTables')
   const mode=h('nav','pills')
   let side=base.length+lots.length?'sell':'buy',searchKey=''
@@ -112,9 +117,13 @@ export function shopInfo(body,d,{visit}){
       if(p.id)hints.push(p.id)
       if(!sell&&p.expert)hints.push('本行')
       if(!sell&&p.bond)hints.push('每件担保 '+p.bond+' 石')
-      const label=h('div','',h('b','',p.name||itemName(p.key)),hints.length?small(hints.join(' · ')):null)
+      const label=h('div','itemArtLine',itemPic(p,'tiny'),h('span','',h('b','',p.name||itemName(p.key)),hints.length?small(hints.join(' · ')):null))
       label.title=plain(p.key)
-      return h('div','priceLine',label,h('b','',val(p.unit)),h('span','',val(sell?p.qty:p.demand)))
+      const line=[label,h('b','',val(p.unit)),h('span','',val(sell?p.qty:p.demand))]
+      if(!S.playing||!d.id||sell&&p.qty===0)return h('div','priceLine',line)
+      const offer=sell?{action:'npc_buy',partner_id:d.id,goods:p.id||p.key,goodsType:p.id?'lot':'key',qty:1}:
+        {action:'npc_sell',partner_id:d.id,qty:1}
+      return btn('priceLine tradeLink','核对'+(sell?'购买 ':'出售 ')+(p.name||itemName(p.key)),()=>emit('play',{path:'trade',body:offer}),line)
     }))
     if(!found.length)tables.append(empty(searchKey?'没有相符的货品':sell?'眼下没有公开货品':'未公布有余量的收购单'))
   }
@@ -142,7 +151,7 @@ export function groundSheet(plots,z){
   if(plots.free_prime?.length){
     card.append(h('h3','','黄金空地'))
     for(const p of plots.free_prime)card.append(h('div','record',
-      small(p.id),row('地价 / 日税',val(p.price)+' / '+val(p.daily_tax)),row('灵气 / 阵防',val(p.qi)+' / '+val(p.def))))
+      h('div','itemArtLine',itemPic({...p,kind:'deed'},'small'),small(p.id)),row('地价 / 日税',val(p.price)+' / '+val(p.daily_tax)),row('灵气 / 阵防',val(p.qi)+' / '+val(p.def))))
   }
   if(plots.native_crop)card.append(row('本地根苗',plots.crops?.[plots.native_crop]||plots.native_crop))
   const list=Object.entries(plots.plans||{})

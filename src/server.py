@@ -13,7 +13,7 @@ import ssl
 import threading
 import time
 from bonds import Archive
-from journey import Journey
+from manual import Manual
 from urllib import error, parse, request
 
 BASE = Path(__file__).resolve().parent
@@ -23,7 +23,7 @@ from releases import VERSION, ReleaseCheck
 BUILD = "xingshu-jing-" + VERSION
 ID = re.compile(r"[a-zA-Z0-9_:-]{1,64}")
 CHANNELS = ("room", "dm", "board", "org")
-TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".js": "text/javascript; charset=utf-8", ".webp": "image/webp", ".png": "image/png",
          ".woff2": "font/woff2", ".ico": "image/x-icon"}
 HIDDEN = re.compile(r"token|credential|authorization|password|secret|invite|cookie|api[_-]?key|memo.*ugc|^audit_logs$|^vault_items$|^vault_note$|^recent_evidences$|^__proto__$|^constructor$|^prototype$", re.I)
@@ -640,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
         self.send_header("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
                          "form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-                         "frame-src http://127.0.0.1:*; connect-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self'; "
+                         "frame-src 'none'; connect-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
                          "object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
         if code == 405:
             self.send_header("Allow", "GET")
@@ -660,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(code, "application/json; charset=utf-8", self.server.relay.creds.encode(obj))
 
     def do_POST(self):
+        if self.path.startswith("/manual/"):
+            return self.server.manual.dispatch(self)
         self.close_connection = True
         if self.path not in {"/soul/connect", "/soul/disconnect", "/soul/send", "/soul/prepare", "/soul/apply"}:
             return self.send_error(405)
@@ -680,9 +682,9 @@ class Handler(BaseHTTPRequestHandler):
                 or (not nav and self.headers.get("Sec-Fetch-Site", "none") not in {"none", "same-origin"})
                 or self.headers.get("Transfer-Encoding") or self.headers.get_all("Content-Length", ["0"]) != ["0"]):
             return self.json_reply(403, failure("LOCAL_ONLY"))
-        if self.path == "/journey":
-            return self.server.journey.launch(self)
         path, _, query = self.path.partition("?")
+        if path.startswith("/manual/"):
+            return self.server.manual.dispatch(self)
         if path.startswith("/soul/"):
             return self.server.soul.dispatch(self, False)
         if path == "/":
@@ -699,7 +701,7 @@ class Handler(BaseHTTPRequestHandler):
             if f.suffix in (".html", ".js", ".css"):
                 if any(sec.encode("utf-8") in content for sec in self.server.relay.creds.redact):
                     return self.json_reply(403, failure("REDACTED"))
-            return self.respond(200, TYPES[f.suffix], content, f.suffix in (".webp", ".woff2"))
+            return self.respond(200, TYPES[f.suffix], content, f.suffix in (".webp", ".woff2", ".mp3"))
         if path == "/api/viewer-release":
             if query not in ("", "manual=1", "direct=1", "manual=1&direct=1"):
                 return self.json_reply(400, failure("ARGUMENT"))
@@ -766,17 +768,12 @@ class Handler(BaseHTTPRequestHandler):
 class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
-    request_queue_size = 48
+    request_queue_size = 128
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
-
-    def server_close(self):
-        if hasattr(self, "journey"):
-            self.journey.close()
-        super().server_close()
 
     def handle_error(self, *args):
         pass
@@ -798,9 +795,14 @@ def create_server(preferred=8766, credentials=None):
             httpd.relay.bonds = Archive(actor)
         from soul import Portal
         httpd.soul = Portal(actor)
-        def touch():
-            httpd.last_use = time.monotonic()
-        httpd.journey = Journey(port, secure_opener, touch)
+        def linked(sid):
+            httpd.soul.expire()
+            with httpd.soul.guard:
+                pair = httpd.soul.sessions.get(sid)
+                if pair:
+                    httpd.soul.sessions[sid] = (time.monotonic(), pair[1])
+                    return pair[1].api.binding.get("key")
+        httpd.manual = Manual(secure_opener, linked)
         httpd.stream = Stream(httpd.relay)
         httpd.stream.worker.start()
         return httpd

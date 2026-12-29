@@ -1,3 +1,4 @@
+import {hasFoot,gate,ancient,searchPlaces,curiosities,pinned} from './atlasIndex.js'
 import {$,S,h,btn,pic,tag,icon,on,emit,active,places,zone,where,tax,identity,limit,
   clamp,frac,hash,nights,select} from './core.js'
 import {travel} from './scene.js'
@@ -7,7 +8,7 @@ import {landmark,isShop,frontier} from './regions.js'
 
 // Follow the official rings. A remote camera never changes the physical zone.
 const tracked=()=>!!S.me.id&&!S.guest
-const visited=id=>tracked()&&(id===S.zone||S.d?.trail?.epoch===S.epoch&&S.d?.trail?.zones?.includes(id))
+const visited=id=>tracked()&&(id===S.zone||hasFoot(id)||S.d?.trail?.epoch===S.epoch&&S.d?.trail?.zones?.includes(id))
 function danger(z){
   if(z.safety==='safe')return {kind:'guard',tag:'护持',label:'天道护持',color:'#72e8c3'}
   if(z.safety!=='wild'||!Number.isInteger(z.ring))return {kind:'unknown',tag:'待核',label:'危险等级未公布',color:'#bacdd4'}
@@ -81,7 +82,7 @@ function frame(ms){
     drawEdge(gate,'#89eeff',focus?.85:.29,[6,6],focus?1.65:1,t,focus)
   }
   for(const [id,p] of coords){
-    const me=id===S.zone,secret=S.world.realm_opening?.zone_id===id,hot=id===selected
+    const me=id===S.zone,secret=gate()?.zone_id===id||ancient()?.entry_zone===id,hot=id===selected
     if(!me&&!secret&&!hot)continue
     const color=secret?'#d09aff':me?'#ffdf8d':'#a4ffed'
     if(me||secret){
@@ -104,8 +105,8 @@ function nodes(){
   const compact=!scope&&list.length>24,small=media.matches
   // View extent follows the official coordinates. Scrolling is available on small
   // devices and when magnified, without forcing a giant page on desktop.
-  const minW=compact?(layers.sect?1216:1052):small?674:822
-  const minH=compact?(layers.sect?858:660):small?476:522
+  const minW=compact?(layers.sect?1216:948):small?574:744
+  const minH=compact?(layers.sect?824:631):small?440:482
   w=Math.round(Math.max(scroll.clientWidth,minW)*zoom)
   hgt=Math.round(Math.max(scroll.clientHeight,minH)*zoom)
   field.style.width=w+'px';field.style.height=hgt+'px'
@@ -121,7 +122,7 @@ function nodes(){
   const elements=[]
   const frag=document.createDocumentFragment()
   for(const z of list){
-    const secret=S.world.realm_opening?.zone_id===z.id
+    const secret=gate()?.zone_id===z.id||ancient()?.entry_zone===z.id
     const name=h('span','mapName',z.name)
     const num=nums(z.id).players
     if(layers.heat&&num!=null)name.append(h('small','',num))
@@ -132,6 +133,7 @@ function nodes(){
         choose(z.id,false)
       },h('span','geoDot',pic(landmark(z.id)),h('i')),name)
     const risk=danger(z),lit=visited(z.id)
+    node.classList.toggle('miniRisk',compact&&zoom<=1.04)
     node.dataset.risk=risk.kind
     node.style.setProperty('--grade',risk.color)
     node.classList.toggle('lit',lit)
@@ -141,13 +143,14 @@ function nodes(){
     node.setAttribute('aria-label',note)
     node.append(h('span','riskSeal',risk.tag))
     if(lit)node.append(h('span','trailSeal','✓'))
-    if(S.spiritZone?.epoch===S.epoch&&S.spiritZone?.zone===z.id){
+    if(!S.playing&&S.spiritZone?.epoch===S.epoch&&S.spiritZone?.zone===z.id){
       node.classList.add('sp-located')
       node.title+=' · 器灵本人 '+new Date(S.spiritZone.at*1000).toLocaleTimeString('zh-CN',{hour12:false})
       node.append(h('span','sp-locator','我'))
     }
     node.setAttribute('aria-pressed',String(z.id===selected))
-    if(secret)node.append(h('b','omen','秘境'))
+    if(secret)node.append(h('b','omen',ancient()?.entry_zone===z.id?'古境':'秘境'))
+    if(pinned(z.id))node.append(h('span','geoFavorite','★'))
     if(layers.sect){
       const own=holding(z.id)
       if(own)node.append(h('span','geoLord',limit(own.name,tiny?4:7)+(own.rate!=null?' · '+tax(own.rate):'')))
@@ -195,7 +198,7 @@ function choose(id,panTo=true,refresh=false){
   domains()
   nodes()
   if(panTo)center()
-  const f=places(id),owner=holding(id),secret=S.world.realm_opening
+  const f=places(id),owner=holding(id),secret=gate()
   const group=new Map()
   const placeKind=new Map(Object.entries({hall:'山门',portal:'星门',venue:'会馆',cave:'洞府',stele:'石碑',garden:'药圃'}))
   for(const p of f){
@@ -215,6 +218,7 @@ function choose(id,panTo=true,refresh=false){
   if(f.length)detail.append(h('p','geoBrief',[...group].map(([k,n])=>k+' '+n).join('　')))
   if(owner)detail.append(h('p','domainInfo',owner.verified?'控脉　':'山门　',owner.name,h('br'),owner.verified?'矿税　':'挂牌费率　',tax(owner.rate)))
   if(secret?.zone_id===id)detail.append(h('p','anomaly',secret.title||'秘境开启',secret.remaining_min!=null?' · 余 '+secret.remaining_min+' 分':''))
+  curiosities(detail,z,f,()=>choose(id,false,true))
   const gatesHere=f.filter(p=>p.kind==='portal'&&present(p.target_zone_id)&&!p.paused)
   if(gatesHere.length){
     detail.append(h('h3','','星门去向'),h('div','chips',gatesHere.map(p=>btn('chip mini',p.name,()=>choose(p.target_zone_id),where(p.target_zone_id)))))
@@ -258,7 +262,8 @@ function domains(){
   regionTabs.replaceChildren(...nav)
   const picker=select(all().map(v=>[v.id,(visited(v.id)?'✓ ':'')+v.name+' · '+danger(v).tag]),selected,key=>choose(key),'择域')
   picker.classList.add('domainPicker')
-  chartTitle.replaceChildren(h('small','','星 枢 仙 界　·　'+all().length+' 域'),h('h1','','山河星图'),picker)
+  const seek=btn('mapSearch','查找地域、收藏和未点亮地标',()=>searchPlaces(choose,danger,visited),icon('find',15),'寻境')
+  chartTitle.replaceChildren(h('small','','星 枢 仙 界　·　'+all().length+' 域'),h('h1','','山河星图'),h('span','mapSeek',picker,seek))
 }
 function controls(){
   topbar.replaceChildren(...Object.entries({road:'官道',portal:'星门',sect:'宗门',heat:'修士'}).map(([k,v])=>{
@@ -270,22 +275,39 @@ function center(){
   const p=coords.get(selected)
   if(p)scroll.scrollTo({left:p.x-scroll.clientWidth/2,top:p.y-scroll.clientHeight/2,behavior:'instant'})
 }
+function attachPinch(view,scale){
+  let pinch=0
+  const dist=e=>Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY)
+  view.addEventListener('touchstart',e=>{pinch=e.touches.length===2?dist(e):0},{passive:true})
+  view.addEventListener('touchmove',e=>{
+    if(e.touches.length!==2||!pinch)return
+    e.preventDefault()
+    const delta=dist(e),bounds=view.getBoundingClientRect(),[a,b]=e.touches
+    if(Math.abs(delta-pinch)<2)return
+    scale(delta/pinch,(a.clientX+b.clientX)/2-bounds.left,(a.clientY+b.clientY)/2-bounds.top)
+    pinch=delta;blockedUntil=performance.now()+230
+  },{passive:false})
+  view.addEventListener('touchend',()=>{pinch=0},{passive:true})
+}
 function magnify(factor,x=scroll.clientWidth/2,y=scroll.clientHeight/2){
-  const next=clamp(zoom*factor,1,2.65)
+  const next=clamp(zoom*factor,.72,3.6)
   if(next===zoom)return
   const p=(scroll.scrollLeft+x)/w,q=(scroll.scrollTop+y)/hgt
   zoom=next;nodes()
   scroll.scrollTo({left:p*w-x,top:q*hgt-y,behavior:'instant'})
 }
+let updateLocator=()=>{}
+on('spiritPosition',()=>updateLocator());on('world',()=>updateLocator())
 function controlsForView(){
   zoomValue=btn('','复位星图',()=>{zoom=1;nodes();center()},'100%')
   const motion=h('div','chartScale',btn('','缩小星图',()=>magnify(.8),icon('minus',16)),zoomValue,
     btn('','放大星图',()=>magnify(1.25),icon('plus',16)),btn('',S.guest?'返回观景地':'定位本尊',()=>{zoom=1;choose(S.zone||active())},icon('focus',16),S.guest?'观景地':'本尊'))
   const centerSelf=btn('sp-recenter','定位我的器灵，不改变观景足迹',()=>{
-    if(S.spiritZone?.epoch===S.epoch&&present(S.spiritZone.zone))choose(S.spiritZone.zone)
+    if(!S.playing&&S.spiritZone?.epoch===S.epoch&&present(S.spiritZone.zone))choose(S.spiritZone.zone)
   },'我')
-  const updateSelf=()=>{centerSelf.hidden=!S.spiritZone||S.spiritZone.epoch!==S.epoch}
-  updateSelf();on('spiritPosition',updateSelf);on('world',updateSelf);motion.append(centerSelf)
+  const updateSelf=()=>{centerSelf.hidden=S.playing||!S.spiritZone||S.spiritZone.epoch!==S.epoch}
+  updateSelf();updateLocator=updateSelf;motion.append(centerSelf)
+  attachPinch(scroll,magnify)
   scroll.addEventListener('wheel',e=>{
     if(e.ctrlKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return
     const r=scroll.getBoundingClientRect()
@@ -340,7 +362,8 @@ function hide(){
   root.hidden=true;document.body.classList.remove('map-view');emit('map',false)
 }
 on('closeAll',hide)
-on('reset',hide)
+on('reset',()=>{hide();focusTrail=false;root.replaceChildren()})
+on('atlasPins',()=>{if(!root.hidden)choose(selected,false,true)})
 on('toggleMap',()=>root.hidden?openMap():hide())
 on('gazette',openMap)
 on('world',()=>{if(!root.hidden)choose(present(selected)?selected:active(),false,true)})

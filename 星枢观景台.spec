@@ -5,7 +5,7 @@ a = Analysis(
     ['src/start_viewer.py'],
     pathex=[],
     binaries=[],
-    datas=[('src/static', 'static'), ('src/yunyou', 'yunyou')],
+    datas=[('src/static', 'static')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

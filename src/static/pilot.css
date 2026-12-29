@@ -1,0 +1,78 @@
+/* Coordinate the three ways into a scene without routing to another app. */
+#mode-dock {position:fixed;left:var(--pad);top:calc(var(--pad) + clamp(122px,9.6vw,160px));z-index:14;display:flex;align-items:center;gap:8px;pointer-events:auto;max-width:calc(100vw - 2 * var(--pad));transition:opacity .25s}
+#mode-dock #soul-switch{position:relative;inset:auto;flex:none}
+.map-view #mode-dock,.sp-active #mode-dock,.reading #mode-dock,.shelf-open #mode-dock,.clean #mode-dock,body:has(#playDesk:not([hidden])) #mode-dock,.piloting #mode-dock #soul-switch {display:none!important}
+.pilotLaunch,.inPlace{display:inline-flex;align-items:center;gap:8px;flex:none;min-height:38px;padding:4px 14px 4px 5px;border-radius:24px;border:1px solid #f1d08d98;background:linear-gradient(115deg,#1d393eeb,#142a31e0);color:#ffdf9e;font:16px/1.4 var(--kai);letter-spacing:.06em;box-shadow:0 3px 12px #03151b45,inset 0 0 12px #deb5700d}
+.pilotLaunch:hover,.pilotLaunch:focus-visible,.inPlace:hover{border-color:#ffe0a3;background:#204b49}
+.pilotSeal{flex:none;display:grid;place-items:center;border-radius:50%;width:28px;height:28px;text-indent:1px;font:20px/1 var(--brush);color:#193c3c;background:linear-gradient(140deg,#ffebae,#d6a862);box-shadow:inset 0 0 0 2px #d8ba8633,inset 0 0 0 3px #2449479c;text-shadow:none}
+.piloting #actor-entry .pilotSeal{background:linear-gradient(130deg,#fecda5,#df885d);color:#382115}
+.practising #actor-entry .pilotSeal{background:#c7b2fc;color:#3f2059}
+.piloting #linkstate{color:#ffe7bf;font-weight:600}
+#action-entry .pilotSeal{background:linear-gradient(130deg,#ddfff3,#71bcb3)}
+#intro-play{display:none}
+#retry:not([hidden])+#intro-play{display:block;margin-top:15px;font:16px/1.5 var(--kai);color:#f8dda0;border-bottom:1px solid #c9a66c80}
+.inPlace{display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;gap:12px;min-height:45px;padding:10px 14px;border:1px solid #b1dbc438;background:linear-gradient(100deg,#2244419e,#11272c69);border-radius:9px;color:#c5efdd;font:16px/1.45 var(--kai)}
+.inPlace small{font:12px/1.45 var(--ui);color:#e8cb94}
+.passport,.paperDraft{position:fixed;max-width:min(462px,96vw);margin:auto 0 auto auto;inset:0 1.7vw 0 auto;width:460px;height:fit-content;max-height:92vh;max-height:92dvh;color-scheme:dark;color:#f4ecd8;background:radial-gradient(ellipse at 92% -3%,#23555c77,transparent 52%),linear-gradient(135deg,#101f29f6,#102e33fa);padding:22px;border:1px solid #dcc08998;border-radius:6px 22px 6px 22px;box-shadow:0 14px 88px #03151ec9,inset 0 0 0 4px #152830,inset 0 0 0 5px #c4b28130;font:14px/1.6 var(--ui);text-shadow:none;overflow:hidden}
+.passport[open],.paperDraft[open]{display:flex;flex-direction:column;gap:12px;animation:passEnter .26s ease-out}
+.passport::backdrop,.paperDraft::backdrop{background:linear-gradient(90deg,#020b1117,#020b1163)}
+@keyframes passEnter{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+.passportHead{display:flex;align-items:center;gap:12px}
+.passportHead h2{font:26px/1.18 var(--brush);letter-spacing:.09em;color:#ffddaa;flex:1}
+.passportHead .orb{width:32px;height:32px}
+.passportNote,.passportHint{font-size:13px;color:#c7d5d2;line-height:1.72;white-space:pre-line;overflow-wrap:anywhere}
+.passportNote{color:#95e2d5}
+.passportPages,.passportGroup{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.passportPages{padding-bottom:10px;border-bottom:1px solid #d8af753b}
+.passportPage{border-bottom:2px solid transparent;padding:5px 8px;letter-spacing:.04em;color:#c2d5d6;font:16px/1.3 var(--kai)}
+.passportPage[aria-pressed=true],.passportPage:hover{color:#ffdca8;border-color:#d9b780}
+.passportBody,.passportRows,.paperDraftBody{min-height:0;display:flex;flex-direction:column;gap:13px}
+.passportBody,.paperDraftBody{overflow:auto;overscroll-behavior:contain;padding:3px 3px 4px}
+.passportBody>*,.paperDraftBody>*{flex-shrink:0}
+.passportBtn{min-width:52px;min-height:35px;color:#bee5df;background:#79c2ae0d;border:1px solid #90cec353;border-radius:20px;padding:6px 14px;font-size:14px;letter-spacing:.04em}
+.passportBtn:hover{background:#344e50;border-color:#a5dbcb}
+.passportBtn.preferred{background:linear-gradient(112deg,#fff0c6,#d0a465);color:#162f33;border-color:#fff0c666;font-weight:600}
+.passportBtn.preferred:hover{filter:brightness(1.1)}
+.passport :disabled,.paperDraft :disabled{opacity:.48;cursor:default}
+.passport :is(input:not([type=checkbox]),textarea,select),.paperDraft :is(input,textarea,select){background:#041b23d6;border:1px solid #b8dfcf42;border-radius:7px;padding:10px 12px;color:#f4e9ce;width:100%;min-width:0;height:auto;font:14px/1.5 var(--ui);user-select:text;outline-offset:2px}
+.passport textarea,.paperDraft textarea{min-height:110px;resize:vertical}
+.passportField{display:flex;flex:1 1 140px;flex-direction:column;gap:5px;color:#e6d6ae}
+.passportBody>.passportField,.paperDraftBody>.passportField{flex:none}
+.passportCheck{display:flex;align-items:center;gap:8px}
+.passportStatus{color:#ffc6a2;margin:0;padding:5px 9px 0;border-top:1px solid #ffc07d52;overflow:auto;max-height:7.5em}
+.passportRole{display:flex;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid #f7d98c1c}
+.passportRole>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.passportRole small{display:block;color:#b2cecb;font-size:12px}
+.passportRole b{font:18px var(--kai)}
+.passportRole .passportBtn{padding:4px 9px}
+.ward{padding:12px 10px;border:1px solid #95e6d032;border-radius:8px}
+.ward summary{cursor:pointer;color:#ffd69a}
+.passportLink{display:inline-block;color:#a3dfd3;align-self:flex-start}
+@media(max-width:1130px){
+ #mode-dock{left:12px;top:104px;gap:6px;max-width:calc(100vw - 20px)}
+ .pilotLaunch{font-size:14px;min-height:36px;padding-right:11px;gap:6px}
+ .pilotSeal{width:26px;height:26px;font-size:19px}
+}
+@media(max-width:720px) and (orientation:portrait),(max-aspect-ratio:4/5){
+ #mode-dock{left:50%;top:95px;transform:translateX(-50%);width:max-content;gap:7px}
+ #mode-dock #soul-switch{font-size:13px;padding:3px 10px 3px 4px;height:36px;max-width:calc(100vw - 206px)}
+ #mode-dock #soul-switch span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #mode-dock #soul-switch svg{flex:none;width:25px;height:25px}
+ #place{top:144px}
+ #lens{top:max(31.2%,241px)}
+ #district{display:none}
+ #location{gap:4px}
+ .visitor #mode-dock{top:16px;left:11px;transform:none;gap:5px}
+ .visitor #place{top:103px}
+ .visitor #lens{top:max(31.2%,185px)}
+ .visitor #action-entry{display:none}
+ .visitor #mode-dock #soul-switch{max-width:calc(100vw - 216px)}
+ .passport,.paperDraft{inset:auto 0 0;margin:auto;max-width:100%;width:100%;max-height:84dvh;padding:19px 16px max(14px,env(safe-area-inset-bottom));border-radius:18px 18px 0 0}
+ .passportPages{gap:3px}
+ .passportPage{padding:5px;font-size:15px}
+}
+@media(max-width:375px){.pilotLaunch{padding-right:8px;gap:4px;font-size:13px}.passportRole{gap:5px}.passportRole .pilotSeal{display:none}}
+@media(max-height:480px) and (orientation:landscape){
+ #mode-dock{top:81px}
+ .passport,.paperDraft{max-height:99dvh;gap:7px;padding:12px}
+}

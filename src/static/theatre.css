@@ -1,0 +1,143 @@
+/* The caption belongs to the scene, never to the control desk. */
+#scene.theatre-preview>:is(#painting,#light,#souls,#effects,#wings,#glass),
+#scene.theatre-preview::before{visibility:hidden}
+#scene>.theatre-feed{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:3;pointer-events:none}
+#wings.baked-shade,#wings:empty{filter:none}
+#wings canvas{width:100%;height:100%;display:block}
+@media(max-width:720px),(max-aspect-ratio:4/5){
+  #wings canvas{width:132%;margin-left:-16%}
+}
+#scene #interlude.stage-title{
+  --water:#bcfff0;--ink:#f9e8c3;
+  left:var(--theatre-x,50%);top:clamp(111px,16.4vh,194px);bottom:auto;z-index:7;
+  padding:9px clamp(18px,2.7vw,47px) 12px;box-sizing:border-box;
+  width:max-content;min-width:min(var(--theatre-w),227px);max-width:var(--theatre-w,min(88vw,616px));
+  background:linear-gradient(90deg,transparent,#081f2ad9 15%,#101f2bea 50%,#081f2ad9 85%,transparent);
+  color:var(--ink);letter-spacing:.035em;text-shadow:0 1px 2px #0009,0 0 12px #051b2f;
+  transition:opacity .29s ease;pointer-events:none
+}
+#scene #interlude.stage-title:before,#scene #interlude.stage-title:after{
+  content:"";height:1px;position:absolute;inset:0 4% auto;
+  background:linear-gradient(90deg,transparent,#c8af797d 31%,#fff6ccaa 50%,#c8af797d 69%,transparent)
+}
+#scene #interlude.stage-title:after{top:auto;bottom:0}
+#scene #interlude.stage-title[data-tone=red]{--water:#ffac90;--ink:#ffe1bd}
+#scene #interlude.stage-title[data-tone=rose]{--water:#ffb994;--ink:#fff0cc}
+#scene #interlude.stage-title[data-tone=gold]{--water:#ffdb89;--ink:#fff4d1}
+.stage-title .t-title{
+  margin:0;line-height:1.34;font-family:var(--kai);font-size:clamp(18px,1.56vw,26px);
+  color:var(--ink);font-weight:500;letter-spacing:.084em;text-wrap:balance
+}
+.stage-title .t-title,.stage-title .t-result,.stage-title .t-chapter{
+  text-align:center;unicode-bidi:plaintext;white-space:normal;overflow-wrap:anywhere;
+  text-overflow:ellipsis;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2
+}
+.stage-title .t-chapter,.stage-title .t-result{
+  font-family:var(--ui);font-weight:400;font-variant-numeric:tabular-nums;
+  font-size:clamp(12px,.92vw,15px);color:var(--water);line-height:1.49
+}
+.stage-title .t-chapter{letter-spacing:.082em;margin-bottom:2px;-webkit-line-clamp:1}
+.stage-title .t-result{opacity:0;transform:translateY(4px);margin-top:3px;transition:transform .166s ease-out,opacity .198s}
+.stage-title .t-result.is-shown{opacity:1;transform:none}
+.stage-title .t-progress{
+  position:absolute;bottom:-.5px;left:17.5%;width:65%;height:1.7px;border-radius:100%;
+  background:linear-gradient(90deg,transparent 0%,var(--water) 72%,#fff8d9);
+  transform-origin:left center;box-shadow:0 0 5px #dcffedcf
+}
+#scene.theatre-focus #sights,#scene.theatre-focus #bubbles{opacity:.13;transition:opacity .21s}
+#scene.theatre-focus #sights:focus-within,#scene.theatre-focus #sights:hover{opacity:.91}
+#scene.theatre-focus #bubbles:hover,#scene.theatre-focus #bubbles:focus-within{opacity:.97}
+#scene.theatre-on #interlude.t-small{
+  padding:6px 19px 8px;top:clamp(117px,20.25vh,196px);min-width:min(156px,var(--theatre-w))
+}
+#scene .t-small .t-chapter,#scene .t-small .t-result{font-size:12px;line-height:1.4}
+#scene .t-small .t-title{font-size:17px;letter-spacing:.044em}
+@media(max-height:595px){
+  #scene.theatre-on #interlude.stage-title{top:clamp(72px,19vh,113px);padding:3px 14px 5px}
+  #scene .stage-title .t-chapter,#scene .stage-title .t-result{font-size:11px;line-height:1.27;margin:1px 0;-webkit-line-clamp:1}
+  #scene .stage-title .t-title{font-size:16px;letter-spacing:0;line-height:1.29;-webkit-line-clamp:1}
+}
+@media(max-width:940px),(max-height:545px){
+  body.play-open #scene.theatre-on #interlude.t-small{top:clamp(78px,15vh,130px)}
+}
+@media(prefers-reduced-motion:reduce){
+  #scene .stage-title .t-progress{display:none}
+  #scene .stage-title .t-result,#scene #interlude.stage-title{transition:none}
+}
+@media(max-width:720px) and (orientation:portrait){
+  body:has(#scene.theatre-focus) #lens{top:36.5%;transition:top .26s ease,opacity .26s}
+  #scene.theatre-focus .t-small .t-result{letter-spacing:0;font-size:11.5px}
+  #scene.theatre-focus #bubbles{opacity:0}
+  #scene.theatre-focus #sights{opacity:0}
+}
+@media(max-width:720px) and (orientation:portrait) and (max-height:730px){
+  body:has(#scene.theatre-focus) #lens{top:39%}
+  #scene.theatre-focus .t-small .t-result{-webkit-line-clamp:1}
+}
+.stage-title .t-result{text-wrap:balance;line-height:1.52}
+.stage-title .t-result>span{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.stage-title .t-result>span+span:before{content:"·";color:var(--ink);opacity:.76;margin-inline:.36em}
+#scene.theatre-focus #sights{opacity:0}
+#scene.theatre-focus #sights:hover{opacity:.27}
+#scene.theatre-focus #sights:focus-within{opacity:.9}
+html[data-calm="on"] #scene .stage-title .t-progress{display:none}
+html[data-calm="on"] #scene .stage-title .t-result,
+html[data-calm="on"] #scene #interlude.stage-title{transition:none}
+
+/* Let a player keep the jade box open. Step back only for the action,
+   restore it for a pointer or keyboard reader, and never fold a chat. */
+#hud #jade,#hud #jadeMini{
+  transform-origin:left bottom;
+  transition:opacity .22s ease,visibility .22s,scale .24s ease
+}
+body:has(#scene.theatre-focus) #hud :is(#jade,#jadeMini):not(:focus-within){
+  opacity:.21;scale:.70;backdrop-filter:none
+}
+body:has(#scene.theatre-focus[data-theatre=battle]) #hud #jade:not(:focus-within){
+  opacity:.15;scale:.62
+}
+body:has(#scene.theatre-on) #mode-dock .watch-action:not(:focus-within){
+  visibility:hidden;pointer-events:none
+}
+@media(hover:hover){
+  body:has(#scene.theatre-focus) #hud :is(#jade,#jadeMini):hover:not(:focus-within){
+    opacity:1;scale:1;backdrop-filter:blur(11px)
+  }
+}
+@media(max-width:720px) and (orientation:portrait),(max-aspect-ratio:4/5){
+  #hud #jade{transform-origin:left bottom}
+  body:has(#scene.theatre-on) #hud #place{visibility:hidden;pointer-events:none}
+  body:has(#scene.theatre-focus) #hud #lens:not(:focus-within,:hover){
+    opacity:.29
+  }
+  body:has(#scene.theatre-focus) #hud #jade:not(:focus-within,:hover){
+    scale:.64;opacity:.16
+  }
+}
+@media(max-height:535px){
+  body:has(#scene.theatre-on) #hud #place{visibility:hidden;pointer-events:none}
+  body:has(#scene.theatre-focus) #hud #jade:not(:focus-within,:hover){opacity:.12;scale:.54}
+}
+@media(prefers-reduced-motion:reduce){
+  #hud #jade,#hud #jadeMini,body:has(#scene.theatre-focus) #lens{transition:none}
+}
+html[data-calm="on"] #hud #jade,html[data-calm="on"] #hud #jadeMini,
+html[data-calm="on"] body:has(#scene.theatre-focus) #lens{transition:none}
+
+/* Touch targets for a single 30 fps step are independent of scene changes. */
+.memory-film .film-scrub{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin-bottom:4px}
+.memory-film .film-scrub .memory-progress{margin:0;height:28px}
+.film-scrub .chip{min-height:30px;font:13px/1.1 var(--ui);padding:4px 9px;color:#e0d6ac;touch-action:manipulation}
+.memory-film .film-jump{position:absolute;top:max(19px,env(safe-area-inset-top));right:calc(max(18px,env(safe-area-inset-right)) + 51px);
+  width:74px;height:38px;padding:4px 9px;color:#ffe4b3;background:#0b1d25ed;border:1px solid #dcb4647d;border-radius:17px;font:15px var(--serif);cursor:pointer}
+.memory-film .film-jump[hidden]{display:none}
+.memory-film.film-sample .memory-caption{width:min(460px,calc(100vw - 160px));padding-right:18px}
+@media(max-width:560px){
+  .memory-film.film-sample .memory-caption{padding:7px 6px 7px 9px}
+  .memory-film.film-sample .memory-caption b{font-size:16px}
+  .memory-film.film-sample .memory-caption p{font-size:12px}
+}
+@media(max-height:480px){
+  .memory-film .film-scrub{margin-bottom:0}
+  .memory-film .film-scrub :is(.chip,.memory-progress){min-height:26px;height:26px}
+}

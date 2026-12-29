@@ -165,3 +165,10 @@
   #nav .medallion{width:clamp(32px,4vw,46px)}
   #nav .navItem b{font-size:13px;letter-spacing:0}
 }
+
+.bg-flip{position:absolute;top:14px;right:14px;z-index:4;min-height:32px;background:#10242ee6!important;box-shadow:0 2px 9px #0005}
+.bg-field-view,.bg-field-view img,.bg-field-view canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.bg-field-view img{object-fit:cover;filter:saturate(.68) brightness(.8) blur(1.2px);transform:scale(1.01)}
+.bg-field-view canvas{filter:drop-shadow(0 6px 8px #09192077)}
+.bg-leaf .bg-portrait[hidden]{display:none}
+@media(max-width:500px){.bg-legend>span{position:static}}

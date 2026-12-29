@@ -65,7 +65,7 @@ function time(){
   txt('time',clock())
 }
 function progress(){
-  if(!S.me.qi){txt('qi','未显');return}
+  if(S.me.qi==null){txt('qi','未显');$('qibar').style.width='0%';return}
   const [q,cap]=String(S.me.qi).split('/').map(Number)
   if(!Number.isFinite(q)||!(cap>0)){txt('qi',S.me.qi);return}
   const sec=clamp((Date.now()-S.readAt)/1000,0,50)
@@ -79,8 +79,9 @@ function progress(){
 function status(){
   const healthy=S.live&&!S.bad.has('world')&&!S.bad.has('me')
   const ver=String(S.world.version||'').replace(/^v/,'')
-  $('signal').title=ver?'星枢仙界 v'+ver+' · 只读观测':'只读观测'
-  txt('linkstate',S.guest?'公开山河 · 只读':healthy?'天音相连 · 只读':S.live?'快照待刷新':S.lastSuccess?'快照观测 · 只读':'等待天音')
+  const control=S.demo?'离线演练':S.playing?'本人操控':'只读观测'
+  $('signal').title=(ver?'星枢仙界 v'+ver+' · ':'')+control
+  txt('linkstate',S.playing?control+(S.demo?'':healthy?' · 实时':' · 快照'):S.guest?'公开山河 · 只读':healthy?'天音相连 · 只读':S.live?'快照待刷新':S.lastSuccess?'快照观测 · 只读':'等待天音')
   $('signal').classList.toggle('live',healthy);$('linkstate').classList.toggle('ok',healthy)
 }
 function overview(){
@@ -105,10 +106,10 @@ function locationInfo(){
   if(popup==='clock')petalHint()
   const area=S.world.domains?.[z.domain]?.name
   txt('district',local()?(area||'星枢观景台'):'山河远眺')
-  txt('region',z.name||'山河未显')
+  txt('region',inside()?.name||z.name||'山河未显')
   const safe=local()?S.d.zone.protected:z.safety==='safe'
   const population=vista()
-  const meta=local()?inside()?.name||S.d.zone?.qi_feel||'':population?
+  const meta=local()?inside()&&z.name||S.d.zone?.qi_feel||'':population?
     population.players+' 位修士'+(population.npcs?' · '+population.npcs+' 游历':population.unlisted?' · 遥见身影':''):(area||'公开风物')
   const label=shelter()?'结界庇护':safe?'天道护持':'荒野'
   $('where').replaceChildren(icon(safe?'shield':'wind',15),h('span','',label+(meta?' · '+limit(meta,15):'')))
@@ -143,13 +144,16 @@ async function soundMenu(){
   soundIcon()
   const pop=$('popover');popup='sound';pop.hidden=false
   pop.replaceChildren(h('h3','','弦歌听泉'))
-  for(const [key,name] of [['music','山水弦音'],['fx','天象回响']]){
+  for(const [key,name] of [['music','山水弦音'],['ambience','四时风物'],['fx','行动音效'],['ui','传音与界面']]){
     const input=h('input',''),num=h('small','',Math.round(sound[key]*100)+'%')
     input.type='range';input.min=0;input.max=100;input.value=Math.round(sound[key]*100)
     input.oninput=()=>{level(key,+input.value/100);num.textContent=input.value+'%'}
     input.setAttribute('aria-label',name)
     pop.append(h('p','',name,num),input)
   }
+  const music=h('small','themeNow','');music.id='current-theme'
+  pop.append(music)
+  import('./audio.js').then(a=>{music.textContent=a.currentTheme?.()?'此刻 · '+a.currentTheme():''})
   pop.append(btn('choice','关闭音景',async()=>{await toggleSound();soundIcon();closePop()},icon('mute',16),sound.enabled?'关闭音景':'开启音景'))
 }
 function clean(){
@@ -190,7 +194,7 @@ function navigation(){
   soundIcon();time();petalIcon()
 }
 function keys(e){
-  if(S.journey)return
+  if(S.playOpen||S.rolesOpen||S.postOpen||document.querySelector('dialog[open]')||document.body.classList.contains('sp-active'))return
   if(document.querySelector('.wardrobe[open],.sp-login[open]')||S.gallery||e.ctrlKey||e.altKey||e.metaKey||e.repeat||e.isComposing)return
   if(e.key==='Escape'){
     if(S.clean){clean();return}
@@ -202,8 +206,11 @@ function keys(e){
   }
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||!$('modal').hidden)return
   const key=e.key.toUpperCase()
+  if(key==='A'&&!S.clean){emit('roles');return}
+  if(key==='X'&&!S.clean){emit('play',{});return}
   if(key==='H'){clean();return}
   if(key==='Y'){togglePetals();return}
+  if(key==='Z'){e.preventDefault();emit('reel',{photo:!e.shiftKey});return}
   if(key==='V'){toggleSound().then(soundIcon);closePop();return}
   if(key===' '&&(e.target.tagName!=='BUTTON'||!e.target.matches(':focus-visible'))){
     e.preventDefault();emit('closeAll');center();return
@@ -225,6 +232,8 @@ function keys(e){
 }
 document.addEventListener('keydown',keys)
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#popover,#audio,#clock'))closePop()})
+on('score',name=>{const n=$('current-theme');if(n)n.textContent=name?'此刻 · '+name:''})
+on('audioSwitch',soundIcon)
 on('toggleClean',clean)
 on('view',locationInfo)
 on('world',locationInfo)
@@ -241,6 +250,7 @@ async function boot(){
     const r=await fetch('/api/health',{redirect:'error',credentials:'omit',cache:'no-store'})
     if(!r.ok)throw Error()
     S.guest=(await r.json()).guest===true
+    S.spectatorGuest=S.guest
     if(S.guest){
       document.body.classList.add('visitor')
       for(const n of $('nav').children)if(!['map','events','bestiary'].includes(n.dataset.panel))n.hidden=true
