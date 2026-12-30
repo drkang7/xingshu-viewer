@@ -6,17 +6,23 @@ import {itemPic} from './itemArt.js'
 import {actionWords,reading} from './theatreWords.js'
 
 const {abs,min,max,round}=Math
-const panels=['vitals','place','mode-dock','watch-action','clash-ticket','utility','lens','jade','jadeMini','nav','mobileBag','battle-book']
+const panels=['vitals','place','mode-dock','utility','lens','jade','jadeMini','nav','mobileBag','battle-book']
 const collision=(b,l,t,w,h)=>b.left<l+w+4&&b.right>l-4&&b.bottom>t-4&&b.top<t+h+4
-function obstructions(view){
+function visibleBoxes(view,nodes){
   const avoid=[]
-  for(const id of panels){
-    const el=$(id)
+  for(const el of nodes){
     if(!el||el.hidden)continue
     const r=el.getBoundingClientRect()
     if(r.width&&r.height&&r.left<view.right&&r.right>view.left&&getComputedStyle(el).visibility==='visible')avoid.push(r)
   }
   return avoid
+}
+// These absolute children can move without changing the dock's own box.
+function dockBoxes(view){
+  return visibleBoxes(view,[$('watch-action'),$('clash-ticket'),document.querySelector('#mode-dock .stock-tick:not([hidden])')])
+}
+function obstructions(view){
+  return visibleBoxes(view,panels.map($)).concat(view.dock||dockBoxes(view))
 }
 const area=(x,y,r,h)=>({left:x-r,right:x+r,top:y,bottom:y+h})
 function bounds(f){
@@ -81,15 +87,19 @@ function stamp(node,v,compact){
 // Reserve a steady pair of lines there. Nothing covers the user's buttons.
 function railAt(view,title,note){
   const hand=view.rail==='hand'
-  const edge=hand?$('vitals')?.getBoundingClientRect().right||0:0
-  const left=hand?max(57,edge+9):view.left+5,right=view.right-5
-  const top=hand?Math.max(2,Math.min(9,(view.floor-51)*.5)):210
+  const top=hand?max(2,min(9,(view.floor-51)*.5)):210
+  const right=view.right-5
+  let left=hand?max(57,($('vitals')?.getBoundingClientRect().right||0)+9):view.left+5
+  if(!hand)for(const r of view.dock||dockBoxes(view)){
+    if(r.bottom>top-4&&r.top<top+(note?47:25))left=max(left,r.right+6)
+  }
   const x=left+(right-left)*.5
   for(const el of [title,note?.el]){
     if(!el)continue
     const y=top+(el===title?0:22)
     el.style.setProperty('--theatre-w',max(1,Math.floor(right-left))+'px')
     setPoint(el,{x,y})
+    if(el===note?.el)note.rect={left,right,top:y,bottom:y+21}
   }
 }
 function line(n){
@@ -130,8 +140,15 @@ export class ScenePrint{
     title.setAttribute('aria-atomic','true')
     title.setAttribute('aria-live','polite')
   }
+  // Only called on an existing viewport measurement, never on each tick.
+  moved(v,old){
+    const rects=v.dock=dockBoxes(v)
+    return !old||v.left!==old.left||v.right!==old.right||v.floor!==old.floor||v.rail!==old.rail||
+      rects.length!==old.dock?.length||rects.some((r,i)=>['left','right','top','bottom'].some(k=>round(r[k])!==round(old.dock[i][k])))
+  }
+  get holding(){return !!(this.heldUntil||this.heldNote)}
   close(){
-    this.active=null;this.heldUntil=0;this.heldView=null
+    this.active=null;this.heldUntil=0;this.fadeUntil=0;this.heldView=null;this.heldNote=null
     this.title.removeAttribute('aria-label')
     this.title.replaceChildren()
     this.title.classList.remove('visible','t-held')
@@ -146,24 +163,33 @@ export class ScenePrint{
     this.title.classList.add('t-held')
     this.update(a,true,true)
     if(a.note&&!a.note.until)this.showNote(a.note,now)
+    this.heldNote=this.floats.find(n=>n===a.note)
     this.active=null
   }
   trim(now){
     if(this.heldUntil&&now>=this.heldUntil){
-      this.heldUntil=0;this.heldView=null
-      this.title.classList.remove('visible','t-held')
+      this.fadeUntil=now+270
+      this.heldUntil=0
+      this.title.classList.remove('visible')
       this.title.removeAttribute('aria-label')
+    }
+    if(this.fadeUntil&&now>=this.fadeUntil){
+      this.fadeUntil=0
+      this.title.classList.remove('t-held')
     }
     for(let i=this.floats.length-1;i>=0;i--){
       const n=this.floats[i]
-      if(n.until&&now>=n.until){n.el.remove();this.floats.splice(i,1)}
-      else if(n.until&&n.until-now<=270)n.el.classList.remove('is-live')
+      if(n.until&&now>=n.until){
+        if(n===this.heldNote)this.heldNote=null
+        n.el.remove();this.floats.splice(i,1)
+      }else if(n.until&&n.until-now<=270)n.el.classList.remove('is-live')
     }
+    if(!this.holding)this.heldView=null
   }
   start(f,find,refining=false){
     const {shot,beat:b}=f
     const copy=actionWords(shot,b,f.self,find)
-    this.heldUntil=0;this.heldView=null
+    this.heldUntil=0;this.fadeUntil=0;this.heldView=null;this.heldNote=null
     this.floats=this.floats.filter(n=>{
       if(n.until&&!copy.end&&this.floats.length<=2&&(!refining||n!==this.active?.note))return true
       n.el.remove();return false
@@ -214,7 +240,7 @@ export class ScenePrint{
   }
   showNote(note,now){
     note.until=now+2280
-    note.el.classList.add('is-live')
+    note.el.classList.add('is-live','t-reserved')
   }
   step(f,now,layout){
     const a=this.active
@@ -241,6 +267,13 @@ export class ScenePrint{
     if(primary.hard||primary.covers){
       n.classList.add('t-tight')
       primary=placeWords(view,line(n),anchor(f),avoid,faces)
+    }else if(view.compact&&f.beat.mode==='end'&&primary.top>view.floor*.45){
+      // The two-line seal can miss the clear strip above the hair by a
+      // few pixels. Keep the compact reading only when it actually fits.
+      n.classList.add('t-tight')
+      const above=placeWords(view,line(n),{x:view.x,y:view.floor*.385},avoid,faces)
+      if(!above.hard&&!above.covers&&above.bottom<primary.top)primary=above
+      else n.classList.remove('t-tight')
     }
     setPoint(n,primary)
     avoid.push(primary)
@@ -257,12 +290,26 @@ export class ScenePrint{
     }
   }
   settle(v){
-    if(!this.heldUntil)return
+    if(!this.holding)return
+    // Reflow the final receipt in place. A drawer or rotation must not
+    // discard it, restart its animation or reset its original expiry.
+    const note=this.heldNote
+    for(const n of this.floats)if(n!==note)n.el.remove()
+    this.floats=note?[note]:[]
     stamp(this.title,v,v.compact)
-    if(v.rail)railAt(v,this.title)
-    else setPoint(this.title,placeWords(v,line(this.title),{x:v.x,y:v.floor*.277},obstructions(v),[]))
-    for(const n of this.floats)n.el.remove()
-    this.floats=[]
+    this.title.classList.remove('t-tight')
+    if(note)stamp(note.el,v,v.compact)
+    if(v.rail)railAt(v,this.title,note)
+    else{
+      const avoid=obstructions(v)
+      const primary=placeWords(v,line(this.title),{x:v.x,y:v.floor*.277},avoid,[])
+      setPoint(this.title,primary)
+      if(note){
+        const size=line(note.el)
+        note.rect=placeWords(v,size,{x:primary.x,y:primary.bottom+6+size.h},[...avoid,primary],[])
+        setPoint(note.el,note.rect)
+      }
+    }
     this.heldView=v
   }
 }

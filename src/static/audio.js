@@ -77,7 +77,7 @@ export function audition(buffer,offsetSeconds=0,rate=1){
     src?.disconnect()
     fade?.disconnect()
   }
-  function close(hard=false){
+  function close(hard=false,ring=0){
     if(!fading.has(take)||!hard&&take.done)return
     take.done=true
     release()
@@ -86,11 +86,12 @@ export function audition(buffer,offsetSeconds=0,rate=1){
       cleanup()
       src.stop()
     }else{
-      const gain=fade.gain
-      if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(at)
-      else gain.cancelScheduledValues(at)
-      gain.setTargetAtTime(0,at,.008)
-      src.stop(at+.044)
+      const gain=fade.gain,cut=at+ring
+      if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(cut)
+      else gain.cancelScheduledValues(cut)
+      gain.setTargetAtTime(0,cut,.008)
+      src.stop(cut+.044)
+      return Math.min(buffer.duration,start+(cut-now)*rate)
     }
   }
   try{
@@ -109,7 +110,7 @@ export function audition(buffer,offsetSeconds=0,rate=1){
     fading.add(take)
     preview=take
     balance()
-    return ()=>close()
+    return (ring=0)=>close(false,ring)
   }catch{
     cleanup()
     return silent

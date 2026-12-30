@@ -3,6 +3,7 @@
 // simulation time or infers a receipt from an item shown on the bench.
 import {env,mix,phase,unit} from './theatrePoses.js'
 import {itemInfo} from './itemArt.js'
+import {propMount,drawMounted} from './theatreDancer.js'
 import {inProgress} from './settlement.js'
 import {drawObject,point,vec,linear,line,dot,haze,shine,shadow,seed} from './theatreLight.js'
 
@@ -11,7 +12,57 @@ const brass=['#583023','#ba7640','#ffe1a0','#bf7337','#63352a']
 const jade=['#153740','#327278','#62a395','#2e7374','#173840']
 const wood=['#321e21','#7c3923','#b96438','#672b21','#35171c']
 const blue='#91ffea',gold='#ffe2a0'
-const longEdge=item=>item&&/sword|saber|spear|knife|halberd|dagger/.test(itemInfo(item).key)
+// Dimensions are measured on the original weapon plate, in grip-to-tip
+// coordinates. Pommel length and the edge resting on the anvil (negative
+// turns the hilt right), writable interval, stroke radius, spine offsets.
+// Keep both the quillons and free-hanging tassels out of the metal profile.
+const blades={
+  ice_sword:[65,16,.351,.843,6,1,2],
+  fire_sword:[58,27,.365,.813,6,6,4,2,5,2],
+  wood_sword:[62,38,.321,.837,6,3,4,6,11,20,28,33,34,32],
+  earth_sword:[60,27,.32,.841,15,-5,-4,-3,-2,-2],
+  metal_sword:[65,-15,.311,.84,6,-1,-2],
+  thunder_sword:[65,21,.375,.799,6,0,2,-1,-3,-4],
+  blood_sword:[56,11,.314,.824,6,-5,-5,-4,-3],
+  saber:[55,-52,.322,.826,9,-25,-30,-32,-32,-29,-22,-22],
+  iron_knife:[57,50,.316,.778,11,4,6,8,9,12,15],
+  ice_spear:[114,11,.581,.787,5,-4,-4,-2,0],
+  spear:[118,10,.603,.835,5,-5,-5,-4,-3],
+  halberd:[89,19,.729,.879,5,10,14,16,17],
+  sky_halberd:[94,22,.686,.866,5,16,21,23,20]
+}
+const seats=new Map()
+const tilt=-1.424,axis=pt(Math.cos(tilt),Math.sin(tilt)),heel=pt(333,-319)
+const scroll=[[0,0],[1,0],[2,-1],[3,0],[2,1],[1,0],[2,0],[3,0],[4,0],[5,-.95],[6,-.83],
+  [7,0],[8,.83],[9,.95],[10,0],[11,-1],[12,0],[11,1],[10,0],[11,0],[12,0],[13,0]]
+const pointMark=[[0,0],[1,0],[2,-1],[3,0],[2,1],[1,0],[2,0],[3,0],[4,0],[5,-.71],[6,0]]
+function bladeSeat(item){
+  if(!item)return
+  const key=itemInfo(item).key
+  if(!Object.hasOwn(blades,key))return
+  if(seats.has(key))return seats.get(key)
+  const mount=propMount({key})
+  if(!mount)return
+  const [back,edge,start,end,radius,...path]=blades[key]
+  const reach=back>80?386:445,k=reach/mount.d
+  const grip=vec(heel,k*back*axis.x,k*back*axis.y)
+  const pattern=back>80?pointMark:scroll
+  const spine=t=>{
+    const q=unit(t)*(path.length-1)
+    const i=Math.min(path.length-2,Math.floor(q))
+    return mix(path[i],path[i+1],q-i)
+  }
+  const list=pattern.map(([t,side])=>{
+    const along=1-t/pattern.at(-1)[0]
+    const x=reach*mix(start,end,along),y=k*(spine(along)+side*radius)
+    return [grip.x+axis.x*x-axis.y*y,grip.y+axis.y*x+axis.x*y]
+  })
+  const seat={mount,grip,reach,back,list,edge,start,end,spine}
+  seats.set(key,seat)
+  return seat
+}
+export const bladeStroke=b=>b.mode==='inscribe'&&b.intent==='item'?bladeSeat(b.host)?.list:undefined
+const paired=item=>item&&itemInfo(item).key==='dagger'
 const visible=item=>item&&itemInfo(item).source!=='unknown'
 const strip=(c,x,y,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,y,w,h)}
 const gilt=(c,x,y,w,h)=>strip(c,x,y,w,h,linear(c,x,y,x+w,y,brass))
@@ -244,8 +295,35 @@ function collected(c,f,k){
 // Keep the old tool visible on the same striking face as a normal billet.
 // Repair closes a scored split and seats a brass staple. Recasting sinks
 // the old stock into a mould. A job in the work queue isn't a new blade.
+function laidBlade(c,seat,span,level=0){
+  const {mount,back,edge,start,end,spine}=seat
+  const s=span/(mount.d+back),hand=Math.sign(edge)
+  const x=(back-mount.d)*s*hand/2,y=level-Math.abs(edge)*s
+  c.save();c.translate(x,y);if(hand<0)c.rotate(Math.PI)
+  const drawn=drawMounted(c,mount,mount.d*s)
+  c.restore()
+  if(drawn)return t=>pt(x+hand*s*mount.d*mix(start,end,t),y+hand*s*spine(t))
+}
+// Reveal the tempered steel at its full size on the striking face. The
+// highlight travels along the same centre line the rune brush would use.
+export function temperedBlade(c,item,alpha,slope,calm){
+  const seat=bladeSeat(item)
+  if(!seat)return false
+  c.save();c.globalAlpha*=alpha
+  dot(c,pt(0,0),185,8,'#1e1519',.69)
+  const edge=laidBlade(c,seat,396)
+  if(edge&&!calm){
+    const q=edge(slope),k=Math.sin(Math.PI*slope)
+    haze(c,q,88,41,'#ffc36c',.61*k)
+    shine(c,q,31,'#fff8ce',k,.23)
+  }
+  c.restore()
+  return true
+}
 function stock(c,item,k){
-  const edge=longEdge(item)
+  const seat=bladeSeat(item)
+  if(seat)return laidBlade(c,seat,368)
+  const edge=paired(item)
   if(visible(item)&&drawObject(c,item,pt(0,edge?-22:-46),edge?259:128,edge?.76:.12))return
   k.shape(c,'M-123 -12L-94 -36H92L119 -14L108 -3H-106Z',
     linear(c,0,-38,0,0,['#ece7d4','#848ca2','#29364c']),'#302127',4)
@@ -263,10 +341,11 @@ function metalwork(c,f,k){
   k.anvil(c,f,true)
   c.save();c.translate(500,-344)
   dot(c,pt(0,1),143,8,'#211a1f',.83)
+  let scoreAt
   if(mould<1){
     c.save();c.globalAlpha*=1-mould
     c.scale(1-.26*mould,1-.45*mould)
-    stock(c,b.baseItem,k)
+    scoreAt=stock(c,b.baseItem,k)
     c.restore()
   }
   if(mould>0){
@@ -283,9 +362,11 @@ function metalwork(c,f,k){
     const width=repair?16+7*strike:33+.87*(46-d)
     const top=pt(0,-d)
     if(repair){
-      const score=[pt(-32,-38),pt(-42,-26),pt(-31,-24),pt(-39,-8)]
-      line(c,score,'#211a22',9,1-strike)
-      line(c,score,gold,5,strike)
+      const q=scoreAt?.(.29)
+      const score=q?[vec(q,2,-7),vec(q,-4,-1),vec(q,3,1),vec(q,-2,7)]:
+        [pt(-32,-38),pt(-42,-26),pt(-31,-24),pt(-39,-8)]
+      line(c,score,'#211a22',q?5:9,1-strike)
+      line(c,score,gold,q?3:5,strike)
     }
     strip(c,-width,-d,width*2,d,linear(c,-width,0,width,0,brass))
     line(c,[pt(-width,-d),pt(width,-d)],'#fff1bd',4)
@@ -294,11 +375,11 @@ function metalwork(c,f,k){
     c.restore()
   }
   if(replace>0){
-    c.save();c.globalAlpha*=replace;stock(c,made,k);c.restore()
+    c.save();c.globalAlpha*=replace;scoreAt=stock(c,made,k);c.restore()
   }
   if(!f.calm&&(repair&&done||replace>0)){
     const v=phase(u,.817,.929)
-    shine(c,pt(mix(-39,68,v),-23),25,'#fff5d2',Math.sin(v*Math.PI),.23)
+    shine(c,scoreAt?scoreAt(v):pt(mix(-39,68,v),-23),25,'#fff5d2',Math.sin(v*Math.PI),.23)
   }
   c.restore()
 }
@@ -310,10 +391,13 @@ function strikeMetal(c,{u,beat:b,calm},k){
 // stays in its recess and never leaves the case as an inventory reward.
 function inspect(c,f,k){
   const {beat:b,u,actor:a}=f
-  const open=k.finished(b)&&!inProgress(b)?phase(u,.277,.519):0
+  const ready=k.finished(b)&&!inProgress(b)
+  const seat=ready&&bladeSeat(b.item)
+  const open=ready?phase(u,.277,.519):0
   const p=f.near?vec(a.hand,62,-4):point(a.hand,a.other,.5)
   const angle=f.near?.06:Math.max(-.18,Math.min(.18,(a.other.y-a.hand.y)/146))
   c.save();c.translate(p.x,p.y);c.rotate(angle)
+  if(seat)c.scale(1.27,1.27)
   c.globalAlpha*=env(u,.148,.303,.764,.906)
   k.shape(c,'M-124 -65H124L139 -27L128 0H-128L-139 -27Z',linear(c,0,-65,0,0,wood),'#32181c',5)
   k.shape(c,'M-117 -61H117L126 -33H-126Z','#44262a','#cc9958',3)
@@ -328,23 +412,83 @@ function inspect(c,f,k){
   c.restore()
   const shown=phase(open,.42,1)
   if(shown>0&&b.item){
-    const edge=longEdge(b.item)
+    const edge=seat||paired(b.item)
     const inset=pt(0,edge?-53:-73)
     dot(c,pt(0,-43),edge?109:42,10,'#1f1b21',.71*shown)
-    const ok=visible(b.item)&&drawObject(c,b.item,inset,edge?173:104,edge?.74:0,shown)
+    let mark
+    if(seat){
+      // The recess holds the loose cord behind the lip of the case.
+      c.save();c.globalAlpha*=shown
+      c.beginPath();c.rect(-119,-127,238,95);c.clip()
+      mark=laidBlade(c,seat,211,-38)
+      c.restore()
+    }
+    const ok=mark||!seat&&visible(b.item)&&drawObject(c,b.item,inset,edge?173:104,edge?.74:0,shown)
     if(!ok)wrapped(c,pt(0,-69),shown,k)
-    if(ok&&!f.calm)shine(c,vec(inset,edge?63:20,-14),19,'#fff0cd',env(u,.61,.718,.723,.807),.28)
+    if(ok&&!f.calm)shine(c,mark?mark(.73):vec(inset,edge?63:20,-14),19,'#fff0cd',env(u,.61,.718,.723,.807),.28)
   }
   gilt(c,-136,-31,272,6)
   for(const x of [-103,0,103])stud(c,pt(x,-16),x?5:10,!x&&open>.91)
   c.restore()
 }
 
-// The brush follows the same stroke on three different supports. The
-// distinction comes from what is physically clamped in the stand.
+// A pitched vise carries the pommel. Keep the cutting edge clear of the
+// jaws so the artist can incise the length of the fuller in one movement.
+function etchBlade(c,f,k,seat){
+  const {beat:b,u}=f,{mount,grip,reach}=seat
+  k.bench(c,pt(354,-298),317)
+  dot(c,pt(347,-298),156,12,'#20151a',.73)
+  c.save();c.translate(heel.x,heel.y)
+  k.shape(c,'M-113 21V9L-79 -6H87L123 9V21Z',linear(c,0,-7,0,22,wood),'#281819',4)
+  gilt(c,-113,11,236,5)
+  c.rotate(tilt+Math.PI/2)
+  const y=-reach*seat.back/mount.d
+  for(const side of [-1,1]){
+    c.save();c.scale(side,1)
+    const leg=linear(c,19,0,65,0,wood)
+    k.shape(c,`M14 4L20 ${y-20}H40L61 4Z`,leg,'#201416',4)
+    gilt(c,17,y-17,26,7);gilt(c,13,-9,50,9)
+    c.restore()
+  }
+  c.restore()
+  c.save();c.translate(grip.x,grip.y);c.rotate(tilt)
+  const visible=drawMounted(c,mount,reach)
+  c.restore()
+  c.save();c.translate(grip.x,grip.y);c.rotate(tilt+Math.PI/2)
+  // Felt pads in the brass jaw leave a strip of the actual grip exposed.
+  for(const side of [-1,1]){
+    c.save();c.scale(side,1)
+    strip(c,10,-9,13,23,'#481f1c')
+    k.shape(c,'M14 -11H45L50 -5V11L44 16H14Z',linear(c,0,-11,0,16,brass),'#3b2422',3)
+    stud(c,pt(33,2),7)
+    c.restore()
+  }
+  c.restore()
+  if(!visible)return
+  const {list,i,tip,t}=k.brushStroke(b,u)
+  if(!t)return
+  const done=k.finished(b),set=done?phase(u,.673,.811):0
+  const wet=done?1:1-phase(u,.677,.882)
+  const path=list.slice(0,i+1).map(([x,y])=>pt(x,y))
+  path.push(tip)
+  line(c,path,'#30191a',10,wet)
+  line(c,path,'#ffbd60',5.2,wet)
+  if(set)line(c,path,'#fffacf',3.6,set)
+  if(!f.calm){
+    const v=set?(1-set)*(list.length-1):0
+    const j=Math.min(Math.floor(v),list.length-2)
+    const bright=set?Math.sin(set*Math.PI):env(u,.266,.31,.626,.673)
+    const q=set?point(pt(...list[j]),pt(...list[j+1]),v-j):tip
+    haze(c,q,29,44,'#ffa248',.68*bright,.146)
+    shine(c,q,set?29:16,'#fffad9',bright,.15)
+  }
+}
+// Short objects, a pendant, and the beast's harness use a broader mark.
 const face=pt(381,-471)
 function engrave(c,f,k){
   const {beat:b,u}=f
+  const blade=b.intent==='item'&&bladeSeat(b.host)
+  if(blade)return etchBlade(c,f,k,blade)
   const self=b.intent==='self',animal=b.intent==='beast'
   const set=k.finished(b)?phase(u,.668,.816):0
   const tint=self?'#ffbe6e':animal?'#8ff1bb':'#bcefff'
@@ -384,7 +528,7 @@ function engrave(c,f,k){
   }else{
     k.shape(c,'M-82 -107H82V113H-82Z',linear(c,-80,0,80,0,jade),'#281d1e',7)
     gilt(c,-88,-113,176,11);gilt(c,-88,106,176,11)
-    const edge=longEdge(b.host)
+    const edge=paired(b.host)
     if(!visible(b.host)||!drawObject(c,b.host,pt(0,0),edge?198:175,edge?-.798:0)){
       k.shape(c,'M-58 -89H58V89H-58Z',linear(c,-58,0,58,0,brass),'#442523',5)
     }

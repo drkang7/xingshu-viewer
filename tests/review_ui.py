@@ -109,6 +109,49 @@ def check(b,origin,w,h,out):
         assert rows.count()==2,rows.all_inner_texts()
         assert all(word in ' '.join(rows.all_inner_texts()) for word in ['流矢','援护'])
         assert '旁观' not in ' '.join(rows.all_inner_texts())
+        # A fresh receipt during reading must not throw away the user's
+        # position, search selection, original action button or open tray.
+        p.evaluate('''async()=>{
+          const {S,emit}=qa
+          const {events}=await import('/static/data.js')
+          window.insertRow=(index,when)=>events([{
+            id:'pin-test-'+index,kind:'train',actor_id:S.me.id,zone_id:S.zone,
+            source:'practice',summary:'记行 · '+index,at:new Date(Date.now()+when).toISOString()
+          }])
+          for(let i=0;i<32;++i)insertRow(i,-(i+1)*30000)
+          emit('panel',{key:'events',query:'记行'})
+        }''')
+        p.wait_for_timeout(420)
+        panel=p.locator('#shelf .panelBody')
+        assert panel.evaluate('''el=>{
+          const head=el.querySelector('.scene-take')
+          return el.scrollWidth<=el.clientWidth+1&&!!head&&head.getBoundingClientRect().top<el.getBoundingClientRect().bottom-48
+        }''')
+        p.locator('#shelf .journal-tools').click()
+        p.evaluate('''()=>{
+          const panel=document.querySelector('#shelf .panelBody')
+          const field=panel.querySelector('input')
+          field.focus({preventScroll:true})
+          field.setSelectionRange(1,2)
+          const node=panel.querySelectorAll('.scene-take')[7]
+          panel.scrollTop+=node.getBoundingClientRect().top-panel.getBoundingClientRect().top+11
+          window.pinned={node,field,y:node.getBoundingClientRect().top}
+          insertRow('new',20000)
+          insertRow('old',-1800000)
+        }''')
+        button=p.locator('#shelf .journal-new')
+        button.wait_for()
+        assert '1 条' in button.inner_text()
+        assert p.evaluate('''()=>{
+          const {node,field,y}=pinned
+          return node.isConnected&&Math.abs(node.getBoundingClientRect().top-y)<2&&
+            document.activeElement===field&&field.selectionStart===1&&field.selectionEnd===2&&
+            !document.querySelector('#journal-desk').hidden
+        }''')
+        button.click()
+        assert button.is_hidden() and panel.evaluate('el=>el.scrollTop===0')
+        assert '记行 · new' in rows.first.inner_text()
+        print('Reading anchor, one fresh and one delayed receipt, search selection, journal tray OK',w,flush=True)
         assert not errors,errors
         print('personal timeline + two-shot reel include defender and second target OK',w,flush=True)
         print('scrub, step, synchronized mute, blur, six scenes, identity, markup, threat interrupt OK',w,flush=True)

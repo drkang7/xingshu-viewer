@@ -35,6 +35,7 @@ def virtual(route):
                 code=code.replace('performance.now()','(window.__stageNow??performance.now())')
                 code=code.replace('if(capture.listeners.size)capture.draw(', 'window.__positions=Object.fromEntries(pos);if(capture.listeners.size)capture.draw(')
                 code=code.replace('this.frame=f\n','this.frame=f;window.__beat=f\n')
+                code=code.replace('this.queue.present(now)', '(window.__continuous?this.queue.present(now):this.queue.step(now))')
                 code=code.replace('if(capture.listeners.size)capture.draw(', 'window.__probe=pos.get(S.me.id);if(capture.listeners.size)capture.draw(')
                 if 'perf' in sys.argv:
                     code=code.replace("if(layer.width&&layer.height)c.drawImage(layer,0,0,w,h)",
@@ -260,6 +261,42 @@ def stage(p,width,height):
         if(!d.theatre)throw Error('No stage for '+key)
         return [d.theatre,d.beat,d.progress]
       }
+      window.stutter=()=>{
+        // Run this segment on the real live clock. The rest of the harness
+        // asks for exact poses, including single-tick seeks past an impact.
+        window.__continuous=true
+        const previous=S.actionPace
+        try{
+          for(const pace of ['swift','natural','linger']){
+            S.actionPace=pace
+            for(const key of ['fight','clash']){
+              let reference
+              for(const interruption of [0,150,445,940,1800,4200,8800]){
+                emit('reset')
+                score.length=0
+                play(__movieCase(key),false)
+                frame(42)
+                const d=__beat.duration
+                for(let t=42;t<d*.4;t+=22)frame(22)
+                if(interruption)frame(interruption)
+                let hit=false
+                for(let tick=0;tick<64&&__beat.index===0;tick++){
+                  if(__beat.u===.5)hit=true
+                  frame(36)
+                }
+                const sequence=score.map(event=>event.cue).join('/')
+                reference??=sequence
+                if(!hit||sequence!==reference||sequence.split('/').filter(x=>x===(key==='fight'?'hit':'shield')).length!==1)
+                  throw Error('missed or repeated contact '+[key,pace,interruption,hit,reference,sequence].join(' '))
+              }
+            }
+          }
+        }finally{
+          emit('reset')
+          S.actionPace=previous
+          window.__continuous=false
+        }
+      }
       window.workshop=async()=>{
         const {occupation}=await import('/static/theatreRest.js')
         const d=S.d,flags=document.getElementById('scene').dataset
@@ -469,6 +506,9 @@ def stage(p,width,height):
         return
     if len(sys.argv)<2 or sys.argv[1] in ['all','capture']:
         capture(p)
+    if 'all' in sys.argv or 'stutter' in sys.argv:
+        p.evaluate('stutter()')
+        print('OK dropped frames, 42 hit and sound sequences')
     p.evaluate('workshop()')
     for key in selected:
         if key=='indoor' or key=='secret':
@@ -840,7 +880,7 @@ def run():
             if which in ['poses','all']:poses(p)
             if which in ['wardrobe','all']:wardrobe(p)
             if which in ['beasts','all']:beasts(p)
-            if which in ['stage','capture','hud','perf','movie','all']:stage(p,width,height)
+            if which in ['stage','stutter','capture','hud','perf','movie','all']:stage(p,width,height)
             if which=='hud':hud(p)
             assert not errors,errors
         finally:browser.close()

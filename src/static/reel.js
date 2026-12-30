@@ -2,6 +2,7 @@
 // The renderer provides the clean scene at the end of the frame, before DOM overlays.
 import {S,h,btn,icon,on,emit,toast} from './core.js'
 import * as scene from './scene.js'
+import {battleOf,interruptsFilm} from './eventLedger.js'
 import * as audio from './audio.js'
 
 const stage=document.createElement('canvas')
@@ -21,15 +22,59 @@ function cleanup(){
   if(url){URL.revokeObjectURL(url);url=''}
   reveal=null
 }
-function show(blob,label){
+// A still from this take lets the player save immediately without needing
+// the graphics driver to present a decoded video frame over the live scene.
+function still(source){
+  if(!source.width||!source.height)return
+  try{
+    const picture=document.createElement('canvas')
+    const k=Math.min(1,1280/Math.max(source.width,source.height))
+    picture.width=Math.round(k*source.width);picture.height=Math.round(k*source.height)
+    picture.getContext('2d',{alpha:false}).drawImage(source,0,0,picture.width,picture.height)
+    return picture
+  }catch{return undefined}
+}
+function cover(video,picture){
+  const start=btn('reel-cover','播放这段留影',()=>{
+    if(!preview.open||!content.contains(video))return
+    video.play().catch(()=>{
+      if(preview.open&&content.contains(start)&&video.paused)toast('浏览器未能播放，可存到本机观看。')
+    })
+  },picture,h('span','',icon('play',22),'播放留影'))
+  video.hidden=true
+  function showPlayer(){
+    if(!preview.open||!content.contains(video)){video.pause();return}
+    const focus=document.activeElement===start
+    video.hidden=false
+    start.remove()
+    if(focus)video.focus({preventScroll:true})
+    video.removeEventListener('playing',showPlayer)
+  }
+  video.addEventListener('playing',showPlayer)
+  content.append(start)
+}
+function openPreview(){
+  if(preview.open||!url)return
+  reveal=null;halt.hidden=true;preview.showModal()
+}
+function park(){
+  content.querySelector('video')?.pause()
+  reveal=openPreview
+  if(preview.open)preview.close()
+  halt.lastChild.textContent='查看留影'
+  halt.setAttribute('aria-label','查看留影')
+  halt.classList.add('reel-ready');halt.hidden=false
+}
+function show(blob,label,picture){
   cleanup()
   if(!blob||blob.size<1500){toast('没有录到可用画面，请重试。');return}
   const photo=blob.type.startsWith('image/'),ext=photo?'png':blob.type.includes('mp4')?'mp4':'webm'
   const file='星枢留影-'+fileLabel()+'.'+ext
   url=URL.createObjectURL(blob)
   const visual=h(photo?'img':'video')
-  if(!photo){visual.controls=true;visual.playsInline=true;visual.loop=true;visual.preload='auto'}
+  if(!photo){visual.controls=true;visual.playsInline=true;visual.loop=true;visual.preload=picture?'metadata':'auto';visual.setAttribute('aria-label','留影播放器')}
   else visual.alt='本机实景留影'
+  if(!photo&&picture)cover(visual,picture)
   visual.src=url;content.append(visual)
   if(!photo)releaseMix=audio.monitorRecording(visual)
   const save=h('a','passportBtn preferred','存到本机')
@@ -43,13 +88,9 @@ function show(blob,label){
     }))
   }
   foot.append(btn('passportBtn','关闭留影预览',()=>preview.close(),'关闭'))
-  reveal=()=>{if(!preview.open&&url){reveal=null;preview.showModal()}}
   // Don't cover a battle, a new review or incoming mail to show a recording.
-  if((S.d?.combat&&!S.demo)||S.postOpen||S.playOpen||document.hidden||document.querySelector('dialog[open]')){
-    halt.lastChild.textContent='查看留影'
-    halt.setAttribute('aria-label','查看留影')
-    halt.classList.add('reel-ready');halt.hidden=false
-  }else reveal()
+  if((battleOf(S.d)&&!S.demo)||S.postOpen||S.playOpen||document.hidden||document.querySelector('dialog[open]'))park()
+  else openPreview()
 }
 function discard(){
   ++generation
@@ -57,7 +98,19 @@ function discard(){
   if(preview.open)preview.close()
   halt.hidden=true;cleanup()
 }
-preview.addEventListener('close',()=>{if(!preview.open)cleanup()})
+preview.addEventListener('close',()=>{if(!preview.open&&!reveal)cleanup()})
+on('me',({previous}={})=>{
+  if(!preview.open||S.demo)return
+  const battle=battleOf(S.d),prior=battleOf(previous)
+  if(battle&&(!prior||prior.id!==battle.id||prior.round!==battle.round))park()
+})
+function liveContact(e){
+  if(preview.open&&!S.demo&&interruptsFilm(e,S.me?.id))park()
+}
+on('event',liveContact)
+on('battleData',({events,live})=>{
+  if(preview.open&&document.hidden&&live)for(const e of events)liveContact(e)
+})
 preview.addEventListener('click',e=>{if(e.target===preview)preview.close()})
 preview.addEventListener('keydown',e=>{
   e.stopPropagation()
@@ -79,7 +132,7 @@ function finish(r){
   if(r.gen!==generation||r.cancelled)return
   const type=r.parts[0]?.type||r.recorder.mimeType
   const blob=new Blob(r.parts,{type})
-  show(blob,(r.audio?'游戏音景':'静音')+' · '+stage.width+'×'+stage.height)
+  show(blob,(r.audio?'游戏音景':'静音')+' · '+r.W+'×'+r.H,r.picture)
 }
 function stop(abort=false){
   if(!run){
@@ -94,9 +147,10 @@ function stop(abort=false){
     halt.style.removeProperty('--progress');return
   }
   r.off?.()
+  if(!abort&&!r.photo&&r.frames)r.picture=still(stage)
   if(r.encoder){
     r.encoder.finish(abort).then(blob=>{
-      if(!abort&&generation===r.gen)show(blob,(r.audio?'游戏音景':'静音')+' · '+r.W+'×'+r.H)
+      if(!abort&&generation===r.gen)show(blob,(r.audio?'游戏音景':'静音')+' · '+r.W+'×'+r.H,r.picture)
     }).catch(()=>{if(generation===r.gen)toast('未能完成编码，请重试或改用截帧。')}).finally(()=>endStreams(r))
   }else if(r.recorder){
     if(r.recorder.state!=='inactive')try{r.recorder.stop()}catch{endStreams(r)}
@@ -165,7 +219,7 @@ async function reprise(event){
   const height=width*9/16
   const canvas=document.createElement('canvas')
   canvas.width=width;canvas.height=height
-  let movie
+  let movie,picture
   const reset=()=>{
     if(run!==r)return
     halt.hidden=true;halt.classList.remove('reel-crafting')
@@ -184,6 +238,7 @@ async function reprise(event){
     const blob=await encodeTimeline({canvas,take:movie,mix,signal,progress:n=>{
       // A submitted frame can finish after cancellation and a new export.
       if(run!==r||signal.aborted)return
+      if(!picture&&n>=.52)picture=still(canvas)
       const pct=Math.round(n*100)
       halt.style.setProperty('--progress',pct+'%')
       halt.lastChild.textContent='制作留影 '+pct+'% · 取消'
@@ -191,7 +246,7 @@ async function reprise(event){
     signal.throwIfAborted()
     if(run!==r)return
     reset()
-    show(blob,(movie.first?'第一视角 · ':r.first?'全景 · ':'')+(mix?'游戏音景':'静音')+' · '+width+'×'+height+' · 30 帧/秒')
+    show(blob,(movie.first?'第一视角 · ':r.first?'全景 · ':'')+(mix?'游戏音景':'静音')+' · '+width+'×'+height+' · 30 帧/秒',picture)
   }catch{
     if(signal.aborted||run!==r)return
     reset()
@@ -226,7 +281,7 @@ function begin({photo=false,event,liveOnly=false}={}){
     },500)
   }
   r.limit=setTimeout(()=>stop(),photo?4600:event?16000:30000)
-  r.off=scene.observeStage(canvas=>{
+  r.off=scene.observeStage((canvas,seconds,at)=>{
     if(run!==r||!canvas.width||!canvas.height)return
     const W=canvas.width,H=canvas.height
     if(!r.preparing){
@@ -243,13 +298,13 @@ function begin({photo=false,event,liveOnly=false}={}){
       ctx.fillStyle='#07151c';ctx.fillRect(0,0,stage.width,stage.height)
       ctx.drawImage(canvas,(stage.width-W*k)/2,(stage.height-H*k)/2,W*k,H*k)
     }
-    r.encoder?.put()
+    r.encoder?.put(at)
     r.sample?.()
     r.frames++
     if(photo){stop();return}
     halt.dataset.running='1'
     if(r.event&&!r.startSeen&&performance.now()-r.began>5300)stop()
-  })
+  },at=>!r.preparing||r.ready&&(!r.encoder?.due||r.encoder.due(at)))
   if(S.panel&&!photo)emit('closeAll')
 }
 // Only the live capture fallback follows stage boundaries. A separate
@@ -274,5 +329,5 @@ export function photoTools(){
   return box
 }
 export function reelButton(event){
-  return btn('reel-action','将回演录为本机短片，跟随实景视角。无本人动作时使用全景。',()=>begin({event}),icon('play',14),h('span','','留影'))
+  return btn('reel-action','将回演录为本机短片，跟随实景视角。无本人动作时使用全景。',()=>begin({event}),icon('download',14),h('span','','留影'))
 }

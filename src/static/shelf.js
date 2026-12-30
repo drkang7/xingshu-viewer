@@ -58,8 +58,10 @@ function rerender(){
   const n=body.scrollTop
   const field=body.querySelector('input:focus')
   const offset=field?.selectionStart
+  const shortcut=body.querySelector(':scope > [data-shortcut]')
   body.replaceChildren()
   builders[S.panel]?.()
+  if(shortcut)body.prepend(shortcut)
   body.scrollTop=n
   if(field){
     const fresh=body.querySelector('input')
@@ -444,26 +446,88 @@ import {exchange,ledgerRow,isLedger} from './tracePanel.js'
 import {involves} from './eventLedger.js'
 import {reviewTools,reviewButton} from './review.js'
 import {reelButton,photoTools} from './reel.js'
+// The stream, a later detailed receipt and a chronicle query can all arrive
+// while someone is reading a line or holding the keyboard on its replay.
+let refreshHistory
 function history(){
-  const list=h('div','timeline'),tape=reviewTools()
-  const render=()=>{
-    const entries=S.events.filter(e=>(!filter||(filter==='delta'?isLedger(e):filter==='me'?involves(e,S.me.id):eventKind(e)===filter))&&matches(e.summary,where(e.zone_id),e.id,identity(e.actor_id)))
-    tape.update(entries.filter(e=>!isLedger(e)))
-    list.replaceChildren(...entries.map(e=>{
-      if(isLedger(e))return ledgerRow(e)
-      const k=eventKind(e)
-      return h('div','scene-take',btn('episode','回放 #'+e.id,()=>play(e,true),
-        h('time','',stamp(e.at)),
-        h('div','',h('div','chips',tag(journalTitle(e)||kinds[k],k==='battle'?'red':'jade'),small(e.zone_id?where(e.zone_id):'全界')),
-          h('p','',e.summary||e.kind),exchange(e),small(sourceName(e))),icon('play',17)),h('div','episode-actions',reviewButton(e),reelButton(e)))
-    }))
-    if(!entries.length)list.append(empty('此类高光还未出现'))
+  const list=h('div','timeline'),tape=reviewTools(),cache=new WeakMap()
+  const jump=btn('journal-new','回到最新记录',()=>{body.scrollTop=0;seen()})
+  jump.hidden=true
+  root.querySelector('.panelTop').insertBefore(jump,root.querySelector('.panelTop .close'))
+  let pending=0,shown=[]
+  function seen(){pending=0;jump.hidden=true}
+  body.addEventListener('scroll',()=>{if(body?.scrollTop<=4)seen()},{passive:true})
+
+  const more=h('div','journal-desk',photoTools(),chronicle(),
+    small('按可见记录回演。缺少地点时借用当前布景。'))
+  more.id='journal-desk';more.hidden=true
+  const tools=btn('journal-tools',S.playing?'留影与日报':'留影与说明',()=>{
+    more.hidden=!more.hidden
+    tools.setAttribute('aria-expanded',String(!more.hidden))
+  },S.playing?'留影与日报':'留影与说明',icon('forward',14))
+  tools.setAttribute('aria-controls',more.id)
+  tools.setAttribute('aria-expanded','false')
+  const links=h('div','journal-links')
+  if(!S.guest)links.append(btn('clash-link','查看逐轮战报 · W',()=>emit('battleBook'),icon('sword',16),'我的战报',h('kbd','','W')),
+    btn('inPlace','行动回执与战报',()=>emit('play',{tab:'report'}),'行动回执',icon('forward',14)))
+  links.append(tools)
+  body.append(links,more)
+  function one(e){
+    if(cache.has(e))return cache.get(e)
+    const k=eventKind(e)
+    const node=isLedger(e)?ledgerRow(e):h('div','scene-take',btn('episode','回放 #'+e.id,()=>play(e,true),
+      h('time','',stamp(e.at)),
+      h('div','',h('div','chips',tag(journalTitle(e)||kinds[k],k==='battle'?'red':'jade'),small(e.zone_id?where(e.zone_id):'全界')),
+        h('p','',e.summary||e.kind),exchange(e),small(sourceName(e))),icon('play',17)),h('div','episode-actions',reviewButton(e),reelButton(e)))
+    cache.set(e,node)
+    return node
   }
-  toolbar(body,'检索事件、地点、道友或编号',[['','江湖诸事'],['me','只看与我相关'],['delta','物资与参悟变化'],...Object.entries(kinds)],render)
-  if(!S.guest)body.append(btn('clash-link','查看逐轮战报 · W',()=>emit('battleBook'),icon('sword',17),'我的战报　·　逐轮结算',h('kbd','','W')))
-  body.append(tape.bar,photoTools(),chronicle(),small('动作依据当时可见的记录演绎，缺少地点时借用当前布景。'),list)
+  const key=e=>e.id??e
+  function render(fresh=false,daily=false){
+    const entries=S.events.filter(e=>(!filter||(filter==='delta'?isLedger(e):filter==='me'?involves(e,S.me.id):eventKind(e)===filter))&&matches(e.summary,where(e.zone_id),e.id,identity(e.actor_id)))
+    // An incoming timestamp can be older than the line on screen. Pin the
+    // first surviving visible row by its own identity, never by a list index.
+    const top=body.getBoundingClientRect().top
+    const pin=fresh&&body.scrollTop>4&&list.getBoundingClientRect().top<top+40
+    const rows=new Map(entries.map(e=>[key(e),one(e)]))
+    const anchor=pin&&shown.find(e=>rows.has(key(e))&&cache.get(e).getBoundingClientRect().bottom>top)
+    const y=anchor&&cache.get(anchor).getBoundingClientRect().top
+    if(daily)more.querySelector('.watch-guide')?.replaceWith(chronicle())
+    tape.update(entries.filter(e=>!isLedger(e)))
+    const next=entries.map(one)
+    if(!next.length)next.push(empty('此类高光还未出现'))
+    const keep=new Set(next)
+    for(const child of Array.from(list.children))if(!keep.has(child))child.remove()
+    let at=list.firstElementChild
+    for(const node of next){
+      if(node===at)at=at.nextElementSibling
+      else list.insertBefore(node,at)
+    }
+    if(anchor){
+      body.scrollTop+=rows.get(key(anchor)).getBoundingClientRect().top-y
+      const old=new Set(shown.map(key))
+      const n=entries.findIndex(e=>old.has(key(e)))
+      if(n>0){
+        pending+=n
+        jump.textContent='↑ '+pending+' 条新记录'
+        jump.hidden=false
+      }
+    }else seen()
+    shown=entries
+  }
+  toolbar(body,'检索事件、地点、道友或编号',[['','江湖诸事'],['me','只看与我相关'],['delta','物资与参悟变化'],...Object.entries(kinds)],()=>render())
+  body.querySelector('.search').placeholder='搜事件、地点、道友'
+  body.append(tape.bar,list)
   render()
+  let dailyDue=false
+  refreshHistory=daily=>{
+    dailyDue||=daily
+    if(!detailTimer)detailTimer=setTimeout(()=>{
+      detailTimer=null;render(true,dailyDue);dailyDue=false
+    },125)
+  }
 }
+
 
 function surroundings(){
   const arr=[...people().map(p=>({...p,typeKey:'people'})),...objects(),
@@ -577,7 +641,7 @@ function guide(){
   body.append(viewerPreferences())
   if(!S.guest)body.append(lookup())
   body.append(worldCensus(),resourcesBlock())
-  body.append(section('实景游玩',row('切换身份','A · 观战、本人、离线演练'),row('随身行令','X · 造物、斗法、产业与队伍'),row('查找行动','行令内按 / ，可搜买地、渡气、冲关等用途'),row('逐轮战报','W · 胜负、突围、护体和奖励，可慢看整场'),row('剧场慢看','R · 空格暂停，左右逐帧，按住 Shift 快进或回退半秒'),row('留影','Z 截帧 · Shift + Z 开始或结束录制 · R 可录指定回演'),row('游戏音景','V 开关 · 右上角可单独调节四路音量'),
+  body.append(section('实景游玩',row('切换身份','A · 观战、本人、离线演练'),row('随身行令','X · 造物、斗法、产业与队伍'),row('查找行动','行令内按 / ，可搜买地、渡气、冲关等用途'),row('逐轮战报','W · 胜负、突围、护体和奖励，可慢看整场'),row('剧场慢看','R · 空格暂停或继续，J 每招停，上下逐招，左右逐帧，按住 Shift 跳半秒'),row('留影','Z 截帧 · Shift + Z 开始或结束录制 · R 可录指定回演'),row('游戏音景','V 开关 · 右上角可单独调节四路音量'),
     note('观战只读。切至本人号，点人物、行囊物品、地标或山河图目的地，按可用选项核对行动。按 R 回看见闻，回放不会重做操作。'),
     btn('inPlace','切换角色',()=>emit('roles')),actionLink('查看行动',{tab:'home'}),actionLink('回看战报',{tab:'report'})))
 
@@ -621,7 +685,11 @@ function present(args){
   root.replaceChildren(tab,body,rail)
   builders[key]()
   const dest={vitals:['battle','斗法与护卫'],bag:['make','造物与加工'],skills:['train','修炼与研习'],orgs:['estate','地册与营建'],market:['market','买卖与契约'],events:['report','行动回执与战报'],roster:['team','队伍指挥'],near:['take','采集与拾取'],book:['plan','行程与修炼推演']}[key]
-  if(dest&&!S.guest)body.prepend(actionLink(dest[1],{tab:dest[0]},S.playing?'打开行令':'查看'))
+  if(dest&&!S.guest&&key!=='events'){
+    const shortcut=actionLink(dest[1],{tab:dest[0]},S.playing?'打开行令':'查看')
+    shortcut.dataset.shortcut=''
+    body.prepend(shortcut)
+  }
   if(args.top)body.scrollTop=args.top
   if(key==='detail'&&item?.id){
     inspect(item.id,23000).then(d=>{
@@ -638,7 +706,7 @@ function present(args){
 }
 function hide(){
   generation++;clearTimeout(detailTimer);clearInterval(drawTimer)
-  root.hidden=true;S.panel='';body=null;root.replaceChildren()
+  detailTimer=null;refreshHistory=null;root.hidden=true;S.panel='';body=null;root.replaceChildren()
   document.body.classList.remove('shelf-open')
 }
 function update(){
@@ -661,6 +729,9 @@ on('detail',id=>{
     S.panel==='bag'&&id.startsWith('it_')||S.panel==='near'||S.panel==='detail'&&target?.id===id)update()
 })
 on('me',()=>{if(['bag','skills','vitals','near'].includes(S.panel)||S.panel==='detail'&&followsPool(target))update()})
-on('history',()=>{if(S.panel==='events'||S.panel==='market'&&filter==='receipts')update()})
+on('history',change=>{
+  if(S.panel==='events')refreshHistory?.(change?.daily)
+  else if(S.panel==='market'&&filter==='receipts')update()
+})
 on('world',()=>{if(['near','orgs','book'].includes(S.panel))update()})
 on('contracts',()=>{if(S.panel==='market')update()})

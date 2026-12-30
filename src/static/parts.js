@@ -8,12 +8,16 @@ function surface(w,h){
   return n
 }
 class Stack{
-  constructor(img){
+  constructor(img,straight=false){
     this.W=img.naturalWidth||img.width;this.H=img.naturalHeight||img.height;this.original=img
+    this.layers=[]
+    this.by={}
+    // A full-width horizontal joint can copy each strip directly from the
+    // painting. Only the curved stencils need a mutable, full-sized parent.
+    if(straight)return
     const bitmap=surface(this.W,this.H)
     bitmap.getContext('2d',{willReadFrequently:true}).drawImage(img,0,0)
-    this.by={base:{img:bitmap,x:0,y:0,key:'base'}}
-    this.layers=[]
+    this.by.base={img:bitmap,x:0,y:0,key:'base'}
   }
   split(key,source,svg,seam=0,lock=null){
     const parent=this.by[source]
@@ -175,18 +179,17 @@ function passer(a,art){
     return
   }
   const [cx,ny,waist]=humanJoints[art],x=Math.round(cx*a.W),y=Math.round(ny*a.H),v=Math.round(waist*a.H)
-  const L=a.W
-  a.split('upper','base',`M0 0 L${L} 0 L${L} ${v} L0 ${v}Z`,6)
-  // Only this straight, full-width cut guarantees empty rows. Keep the
-  // original joint system and the transparent gutter above the belt.
-  // Aligned heights preserve the first six mip levels on the large cards.
-  const skip=Math.floor((v-32)/64)*64
-  if(skip>0&&a.H%64===0){
-    const base=a.by.base,img=surface(L,a.H-skip)
-    img.getContext('2d',{willReadFrequently:true}).drawImage(base.img,0,-skip)
-    base.img.height=1
-    base.img=img;base.y=skip;base.trim=skip
+  // Match the old rectangular stencil exactly. Its 12 px stroke extended
+  // six rows below the belt, then two clear rows protected the mip edge.
+  const strip=(key,top,bottom,from,to)=>{
+    const img=surface(a.W,bottom-top),n=to-from
+    img.getContext('2d',{willReadFrequently:true}).drawImage(a.original,0,from,a.W,n,0,from-top,a.W,n)
+    a.by[key]={key,x:0,y:top,img}
   }
+  const skip=a.H%64===0?Math.max(0,Math.floor((v-32)/64)*64):0
+  strip('base',skip,a.H,v,a.H)
+  if(skip)a.by.base.trim=skip
+  strip('upper',0,Math.min(a.H,v+8),0,Math.min(a.H,v+6))
   // Umbrellas, spears and fans must not jump along with a hat.
   const half=Math.round(a.H*.083)
   const noHead=['guests3','adepts0','npc0'].includes(art)
@@ -197,7 +200,7 @@ function passer(a,art){
 
 export function getLayers(art,img){
   if(surfaces.has(art))return surfaces.get(art)
-  const a=new Stack(img),kind=anatomy(art)
+  const kind=anatomy(art),a=new Stack(img,kind==='human'&&art!=='veil')
   if(kind==='beast')animal(a,art)
   if(kind==='hand'||kind==='blade')palm(a,kind==='blade')
   if(kind==='human')passer(a,art)

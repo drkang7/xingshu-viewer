@@ -25,7 +25,7 @@ const equipment={
   rune_brush:[790,158,658,296],plume_brush:[478,468,338,617]
 }
 const propAtlas=new Map()
-function propMount(thing,fallback=''){
+export function propMount(thing,fallback=''){
   const x=thing&&itemInfo(thing)
   const key=x&&Object.hasOwn(equipment,x.key)?x.key:fallback
   if(!key)return null
@@ -900,8 +900,16 @@ export function drawBow(c,p){
   c.restore()
 }
 function tool(c,p,s,kind){
-  if(kind==='bow'){drawBow(c,p);return}
-  c.save();c.translate(...p.grasp);c.rotate(p.angle)
+  if(kind==='bow'){
+    c.save()
+    if(p.resting)c.globalAlpha*=phase(1-p.resting,.071,.489)
+    drawBow(c,p)
+    c.restore()
+    return
+  }
+  c.save()
+  if(p.drawn!=null)c.globalAlpha*=p.drawn
+  c.translate(...p.grasp);c.rotate(p.angle)
   if(drawMounted(c,p.mount,p.reach)){c.restore();return}
   if(kind==='blade'){
     const sword=asset('things0')
@@ -1116,6 +1124,20 @@ function mount(p,b,kind,u,tip){
     const ray=axis+clamp(delta(axis,wanted),-cone,cone)
     reachTo(p,true,point(tip,ray,-length),weight)
     p.angle+=delta(p.angle,ray-reverse)*weight
+  }
+  // An anchored fighter gathers the hilt at the belt before lifting it.
+  // Work at the grip, before solving the other hand on a two-handed shaft.
+  // Consecutive exchanges use their shared guard and never draw twice.
+  if(kind==='blade'&&p.resting>0){
+    const [x,y]=p.shoulders
+    const k=p.resting
+    const wide=pole||maul
+    const sweep=sin(PI*k)
+    reachTo(p,true,[x+(wide?119:93)+sweep*48,y+(wide?228:264)],k)
+    if(!wide)reachTo(p,false,[x+102,y+191],k)
+    const rest=pole?-1.29:maul?-.97:-1.24
+    p.angle+=delta(p.angle,rest)*k+.154*sweep
+    p.drawn=phase(1-k,.071,.489)
   }
   if(pole||maul){
     const [x,y]=p.grasp,[sx,sy]=p.far[0]

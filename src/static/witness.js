@@ -395,7 +395,7 @@ export function chronicle(){
       if(!here())return
       daily={data:packet,hours:at}
       events(rows(packet?.events).map(e=>({...e,source:'chronicle'})),false)
-    }catch(e){if(here())nightError=plain(e.message)||'暂无日报'}finally{if(here()){busy=false;emit('history')}}
+    }catch(e){if(here())nightError=plain(e.message)||'暂无日报'}finally{if(here()){busy=false;emit('history',{daily:true})}}
   },busy?'查阅中':'查阅')
   query.disabled=busy
   header.append(opts,query)

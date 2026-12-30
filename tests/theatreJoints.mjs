@@ -202,3 +202,39 @@ test('a low first-person target is reached from the existing footholds',()=>{
     }
   }
 })
+
+test('at both world handoffs the weapon comes up from the belt and is steady between attacks',()=>{
+  for(const wardrobeEntry of Object.values(wardrobe)){
+    for(const key of ['fire_sword','iron_knife','spear','sky_halberd','axe','warhammer']){
+      const b={...hit(key),replyWeapon:{key},replyGrip:{key}}
+      for(const role of ['actor','recipient']){
+        const sign=role==='actor'?1:-1
+        const at=(u,k)=>dancerFrame(wardrobeEntry,0,0,1000,sign,b,u,role,u*1.45,null,0,k)
+        for(const end of [false,true]){
+          let visible=0
+          const start=at(end?1:0,1)
+          assert.equal(start.p.drawn,0)
+          assert.ok(start.hand.y>start.chest.y+220)
+          for(let i=0;i<=20;i++){
+            const a=at(end?1-i*.005:i*.007,1-i/20),p=a.p
+            bones(p)
+            assert.ok(a.tip.y<0&&p.reach===start.p.reach)
+            const k=p.drawn??1
+            assert.ok(k>=visible&&k<=1)
+            visible=k
+            if(p.twoHands){
+              const dx=p.other[0]-p.grasp[0],dy=p.other[1]-p.grasp[1]
+              close(dx*Math.sin(p.angle)-dy*Math.cos(p.angle),0)
+            }
+          }
+          assert.equal(visible,1)
+        }
+        for(const time of [0,.5,1]){
+          const a=at(time,0),p=a.p
+          assert.equal(p.drawn??1,1)
+          bones(p)
+        }
+      }
+    }
+  }
+})

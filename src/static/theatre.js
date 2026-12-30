@@ -177,6 +177,13 @@ function kine(plan,id,x,y,sign,role,frame,h,clock,hidden,contact,travel=0){
   if(!hidden&&id&&!beast&&art){
     const resting=mark&&b.mode!=='death'?1-edge:0
     const a=dancerPosition(art,x,y,size,sign,b,u,role,clock,contact,travel*h/size,resting)
+    // A strike without an identified weapon uses a brief projected blade.
+    // Let it leave the hand before an empty-handed reaction (or vice versa).
+    if(a?.kind==='blade'&&role==='actor'&&!b.weapon){
+      const before=shot.beats[index-1],after=shot.beats[index+1]
+      if(before?.target===id&&!before.replyWeapon&&u<.108)a.p.drawn=phase(u,0,.108)
+      if(after?.target===id&&!after.replyWeapon&&u>.891)a.p.drawn=1-phase(u,.891,.993)
+    }
     if(a)return {...a,id,art,role,...transition}
   }
   const at=(dx,dy)=>({x:x+size*sign*dx,y:y+size*dy})
@@ -400,13 +407,13 @@ export class Theatre{
     // Reclaim the high-water surface after a burst, not between strikes.
     if(silhouette&&!this.queue.current&&now-lastBlend>5000){silhouette.canvas.height=1;silhouette=null}
     this.ink.trim(now)
-    const current=this.queue.step(now)
+    const current=this.queue.present(now)
     if(!current){
       if(this.score)this.clear(!this.queue.discarded,now)
-      if(this.ink.heldUntil&&(this.w!==w||this.h!==hgt||now-this.lastMeasure>480)){
+      if(this.ink.holding&&(this.w!==w||this.h!==hgt||now-this.lastMeasure>480)){
         this.w=w;this.h=hgt;this.lastMeasure=now
         const v=viewport(w,hgt),old=this.ink.heldView
-        if(!old||v.left!==old.left||v.right!==old.right||v.floor!==old.floor||v.rail!==old.rail)this.ink.settle(v)
+        if(this.ink.moved(v,old))this.ink.settle(v)
       }
       return
     }
@@ -432,7 +439,7 @@ export class Theatre{
     if(refresh){
       this.w=w;this.h=hgt;this.lastMeasure=now
       const v=viewport(w,hgt),prior=this.view
-      if(!prior||v.left!==prior.left||v.right!==prior.right||v.floor!==prior.floor||v.rail!==prior.rail)layout=true
+      if(this.ink.moved(v,prior))layout=true
       this.view=v
     }
     const f=sampleFrame(current,this.view,w,hgt,quiet,S.me.id,S.first&&local()&&look()!=='veil',project,watchers)

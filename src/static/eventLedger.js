@@ -68,6 +68,13 @@ export function inExchange(e,self,r=receiptRound(e)){
     records(a.hits).some(h=>target(h)===self||
       object(h.intercepted)&&Object.hasOwn(h.intercepted,self)&&Number.isFinite(h.intercepted[self])))
 }
+export const battleOf=d=>d?.combat||d?.beast_ambush?.combat||d?.me?.combat
+// Both movie players yield the screen to a live exchange. Never infer danger
+// from the body of a message, an actor's display name or ambient prose.
+export function interruptsFilm(e,self){
+  return !!self&&!!e&&(inExchange(e,self)||(e.actor_id===self||e.target_id===self||e.visibility==='private')&&
+    (battleOf(e.result)||/ambush|attack|rob|assault|combat|battle|death|fight|siege|^pk_|pounce|raid|^(array|trap)_triggered/.test(e.kind)))
+}
 // Use one participation test across the activity ribbon, the journal,
 // its personal reel and the playable character's recap. A roster is not
 // evidence of fighting. Never expand an address from a redacted envelope.

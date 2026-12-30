@@ -104,6 +104,39 @@ CHECK = r"""async () => {
   emit('reset');jobs[2].resolve()
   await settle()
   assert(disposed===3&&!document.querySelector('.reel-sheet').open,'export leaked after reset')
+
+  // An interrupted photo still belongs to its viewer. Use real canvas data,
+  // and verify that the very same file survives an asynchronous close event.
+  const dialog=document.querySelector('.reel-sheet')
+  S.demo=false;S.playOpen=false;S.postOpen=false;S.d={me:{id:'local'}}
+  const frame=document.createElement('canvas')
+  frame.width=900;frame.height=480
+  const ctx=frame.getContext('2d')
+  for(let i=0;i<900;i++){ctx.fillStyle='hsl('+i+' 70% 52%)';ctx.fillRect(i,0,1,480)}
+  emit('reel',{photo:true})
+  receiveFrame(frame)
+  for(let i=0;i<90&&!dialog.open;i++)await settle()
+  assert(dialog.open,'missing snapshot')
+  const file=dialog.querySelector('a[download]').href
+  const waitClose=()=>new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}))
+  const closed=waitClose()
+  S.d.beast_ambush={combat:{id:'f1',round:1}}
+  emit('me',{previous:{}})
+  assert(!dialog.open&&!halt.hidden,'preview obscures ambush')
+  await closed
+  halt.click()
+  assert(dialog.open&&halt.hidden,'preview not restored')
+  emit('me',{previous:{beast_ambush:{combat:{id:'f1',round:1}}}})
+  assert(dialog.open,'unchanged combat interrupts viewing')
+  assert(dialog.querySelector('a[download]').href===file,'lost the original file')
+  assert((await (await fetch(file)).blob()).size>1500,'file revoked too early')
+  const closeAgain=waitClose()
+  S.d.beast_ambush.combat.round=2
+  emit('me',{previous:{beast_ambush:{combat:{id:'f1',round:1}}}})
+  assert(!dialog.open&&!halt.hidden,'new round covered')
+  await closeAgain
+  emit('reset')
+  assert(!dialog.open&&halt.hidden&&!dialog.querySelector('a[download]'),'parked file crossed a role reset')
 }"""
 
 

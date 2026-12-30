@@ -20,13 +20,20 @@ export async function writer(canvas,track){
   }
   try{await output.start()}catch(e){await output.cancel().catch(()=>{});throw e}
   const started=performance.now()
-  let outstanding=0,last=-1,flushed=false
+  let outstanding=0,last=-Infinity,flushed=false
   const pending=new Set()
+  // Keep one 30 Hz clock on 60/90/120/144 Hz displays. Measuring each
+  // interval from the previous accepted frame would accumulate refresh jitter.
+  const period=1000/30
+  let next=started
+  const due=at=>!flushed&&!fault&&at>=next-1&&at-last>=21&&outstanding<3
   return {
-    put(){
-      const time=(performance.now()-started)*.001
-      if(flushed||fault||time-last<.030||outstanding>=3)return
-      last=time;outstanding++
+    due,
+    put(at=performance.now()){
+      if(!due(at))return
+      const time=(at-started)*.001
+      next=(at-next>=period?at:next)+period
+      last=at;outstanding++
       // add() takes the current canvas state now, even if the encoder has a queue.
       const op=frames.add(recorded++?time:0,1/30).catch(e=>{fault=e})
         .finally(()=>{outstanding--;pending.delete(op)})

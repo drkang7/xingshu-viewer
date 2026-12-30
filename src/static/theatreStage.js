@@ -28,12 +28,12 @@ export function tintSky(c,w,h,phase){
 }
 export class StageOutput{
   constructor(){
-    this.listeners=new Set()
+    this.listeners=new Map()
     this.ctx=null;this.plate=null
   }
-  subscribe(fn){
+  subscribe(fn,due){
     if(typeof fn!=='function')throw new TypeError('Expected a frame listener')
-    this.listeners.add(fn)
+    this.listeners.set(fn,due)
     return ()=>{
       this.listeners.delete(fn)
       if(!this.listeners.size){
@@ -68,6 +68,14 @@ export class StageOutput{
     if(!this.listeners.size)return
     const w=fx.width,h=fx.height
     if(!w||!h||!stage.clientWidth)return
+    // Decide once, before copying any GPU layers. One timestamp covers the
+    // whole sample, so an expensive composite cannot push a 30 Hz clip to 20.
+    const at=performance.now(),ready=[]
+    for(const [fn,due] of this.listeners){
+      try{if(!due||due(at))ready.push(fn)}catch(err){globalThis.reportError?.(err)}
+    }
+    // On the software path the same canvas is also the visible stage.
+    if(!ready.length&&!software)return
     const ratio=w/stage.clientWidth
     const c=this.ctx??=document.createElement('canvas').getContext('2d',{alpha:false})
     if(c.canvas.width!==w||c.canvas.height!==h){
@@ -106,9 +114,9 @@ export class StageOutput{
       stage.append(c.canvas)
       stage.classList.add('theatre-preview')
     }
-    for(const fn of [...this.listeners]){
+    for(const fn of ready){
       if(!this.listeners.has(fn))continue
-      try{fn(c.canvas,seconds)}catch(err){globalThis.reportError?.(err)}
+      try{fn(c.canvas,seconds,at)}catch(err){globalThis.reportError?.(err)}
     }
   }
 }

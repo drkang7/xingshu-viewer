@@ -1,6 +1,6 @@
 // Scrubbing a reconstruction never moves the live camera or resubmits a game action.
 import {S,compatible,h,btn,icon,on,emit,stamp,where,toast,limit,clamp} from './core.js'
-import {receiptRound,inExchange,involves} from './eventLedger.js'
+import {receiptRound,battleOf,interruptsFilm,involves} from './eventLedger.js'
 import {ReviewNotes} from './theatreReview.js'
 import {takeMovie} from './scene.js'
 import * as audio from './audio.js'
@@ -73,21 +73,21 @@ picker.addEventListener('change',()=>{
   if(sample&&at>=0)show(at)
 })
 const rail=h('div','film-track',progress)
-const shortcuts=h('span','film-shortcuts','空格 暂停　↑↓ 逐招　←→ 逐帧')
+const shortcuts=h('span','film-shortcuts','空格 暂停　↑↓ 逐招　J 每招停')
 const bar=h('div','memory-controls',h('div','film-scrub',prevFrame,rail,nextFrame),
   h('div','memory-row',timecode,camera,shortcuts,prior,toggle,next,rate,clean,volume))
 glass.append(theater,caption,end,picker,book,busy,bar)
 const notes=new ReviewNotes(glass,rail,bar,t=>{
   if(progress.disabled||!scene)return
-  pause();draw(t)
-})
-progress.title='拖动时间轴，或点上方菱标定格动作。方向键上下可逐招查看。'
+  seekFrame(t)
+},readMode)
+progress.title='点菱标定格，↑↓ 逐招，←→ 逐帧。按 J 从头逐招看，再按一次恢复连播。'
 progress.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown ArrowLeft ArrowRight')
 const c=theater.getContext('2d',{alpha:false,willReadFrequently:compatible||undefined})
 const framing={floorRatio:0}
 let job=0,scene,buffer,raf,index,speed=1,origin=0,cursor=0,queue=[],running=false,silence,cycle
 let rendering,shelf,renderJob,unfocused=false,sample=false,wantsFirst=false
-let fitTimer,fitting
+let fitTimer,fitting,heardUntil=0
 let pointerButton,returnKey
 const origins=new WeakMap()
 function filmSize(){
@@ -205,8 +205,22 @@ function soundtrack(){
   return rendering
 }
 function syncSound(){
-  if(running&&!silence&&buffer&&audio.sound.enabled)
+  if(running&&!silence&&buffer&&audio.sound.enabled&&cursor>=heardUntil){
+    heardUntil=0
     silence=audio.audition(buffer,cursor/1000,speed)
+  }
+}
+function seekFrame(t){
+  pause();heardUntil=0;draw(t)
+}
+function readMode(){
+  if(!scene||progress.disabled)return
+  const each=!notes.each
+  pause()
+  if(each){heardUntil=0;draw(0)}
+  notes.stopAtEach(each,cursor)
+  shortcuts.textContent=each?'空格 继续　←→ 逐帧　J 连播':'空格 暂停　↑↓ 逐招　J 每招停'
+  resume()
 }
 on('audioSwitch',async enabled=>{
   volumeIcon()
@@ -230,17 +244,24 @@ function draw(t){
 }
 function stepFrame(sign,ms=1000/30){
   if(!scene||progress.disabled)return
-  pause();draw(cursor+sign*ms)
+  seekFrame(cursor+sign*ms)
 }
-function pause(){
+function pause(tail=0){
   cancelAnimationFrame(raf);clearTimeout(cycle);running=false
-  silence?.();silence=null
-  toggle.textContent=scene&&cursor>=scene.durationMs?'重放':'播放'
+  endVoice(tail)
+  toggle.textContent=scene&&cursor>=scene.durationMs?'重放':notes.each?'继续':'播放'
+}
+// A deliberate stop keeps the attack of the sound that belongs to this
+// frame. Resume only after that short tail, never on the same attack again.
+function endVoice(tail){
+  const through=silence?.(tail)
+  silence=null
+  if(tail&&through>0)heardUntil=Math.max(heardUntil,through*1000)
 }
 function resume(){
   if(!scene||!glass.open||document.hidden||document.hasFocus?.()===false)return
   pause()
-  if(cursor>=scene.durationMs-1)draw(0)
+  if(cursor>=scene.durationMs-1){heardUntil=0;draw(0)}
   origin=performance.now()-cursor/speed
   running=true;toggle.textContent='暂停'
   syncSound()
@@ -249,10 +270,25 @@ function resume(){
 function tick(now){
   if(!running||!scene)return
   // A stale frame timestamp can predate a keypress that reopened audio.
-  // Keep silent video continuous across a cold decode or a busy computer.
+  // Keep a cold decode from swallowing the cut. The audio clock can
+  // advance while painting is stalled. Rejoin it past the part already
+  // heard instead of starting the hit sound a second time.
   const gap=now-origin-cursor/speed
-  if(gap>165&&!silence)origin+=gap-65
-  draw(Math.max(cursor,(now-origin)*speed))
+  if(gap>(silence&&!notes.each?240:165)){
+    origin+=gap-65
+    if(silence)endVoice(.008)
+  }
+  const next=Math.max(cursor,(now-origin)*speed)
+  if(notes.each){
+    const beat=scene.chapters?.find(c=>c.at>cursor&&c.at<=next)
+    if(beat){
+      draw(beat.at)
+      pause(Math.min(.12,Math.max(0,(beat.end-next-48)/(speed*1000))))
+      return
+    }
+  }
+  draw(next)
+  if(heardUntil&&cursor>=heardUntil)syncSound()
   if(cursor<scene.durationMs){raf=requestAnimationFrame(tick);return}
   pause()
   if(index+1<queue.length)cycle=setTimeout(()=>switchShot(1),350)
@@ -260,7 +296,7 @@ function tick(now){
 function clear(){
   clearTimeout(fitTimer);fitting=null
   camera.disabled=true
-  ++job;pause();notes.reset()
+  ++job;pause();heardUntil=0;notes.reset()
   renderJob?.abort();renderJob=null
   progress.value='0';progress.removeAttribute('max')
   timecode.textContent=''
@@ -342,7 +378,6 @@ async function show(n){
   }
 }
 function switchShot(delta){show(index+delta)}
-const battleOf=d=>d?.combat||d?.beast_ambush?.combat||d?.me?.combat
 function start(list,offline=false,source){
   if(!list.length||glass.open)return
   const battle=battleOf(S.d)
@@ -363,6 +398,8 @@ function start(list,offline=false,source){
   S.reviewing=true
   volumeIcon()
   caption.hidden=false;clean.textContent='净画';clean.setAttribute('aria-pressed','false')
+  notes.each=false
+  shortcuts.textContent='空格 暂停　↑↓ 逐招　J 每招停'
   speed=1;rate.textContent='1×'
   glass.classList.add('film-opening')
   glass.showModal()
@@ -373,7 +410,7 @@ function start(list,offline=false,source){
 on('showcase',series=>start(series==='craft'?craftScenes():sevenScenes(),true))
 on('roundReview',list=>start(list))
 theater.addEventListener('click',()=>{if(!toggle.disabled)toggle.click()})
-progress.addEventListener('input',()=>{pause();draw(+progress.value)})
+progress.addEventListener('input',()=>seekFrame(+progress.value))
 glass.addEventListener('cancel',e=>{e.preventDefault();finish('',true)})
 glass.addEventListener('pointerdown',e=>{
   pointerButton=e.target.closest('button')
@@ -390,6 +427,11 @@ glass.addEventListener('keydown',e=>{
     return
   }
   if(e.target.isContentEditable||e.target!==progress&&e.target.matches('input,textarea,select'))return
+  if(e.key.toLowerCase()==='j'){
+    e.preventDefault()
+    if(!e.repeat)readMode()
+    return
+  }
   if(e.key.toLowerCase()==='f'){
     e.preventDefault()
     if(!e.repeat&&!camera.hidden)camera.click()
@@ -461,8 +503,7 @@ function supplement(e){
 }
 function threat(e){
   if(!glass.open||S.demo||!S.me.id||!e||!sample&&supplement(e))return
-  if(inExchange(e,S.me.id)||(e.actor_id===S.me.id||e.target_id===S.me.id||e.visibility==='private')&&
-    (battleOf(e.result)||/ambush|attack|rob|assault|combat|battle|death|fight|siege|^pk_|pounce|raid|^(array|trap)_triggered/.test(e.kind))){
+  if(interruptsFilm(e,S.me.id)){
     if(document.hidden)pendingThreat=e
     else finish('有新的交锋，已回到实景。')
   }
@@ -477,7 +518,7 @@ on('eventDetail',threat)
 export function reviewTools(){
   const personal=e=>involves(e,S.me.id)
   const mine=btn('chip','连看最近六幕亲历',()=>start(selected.filter(personal).slice(0,6).reverse(),false,mine),'亲历连看')
-  const recent=btn('chip','按发生顺序连看当前筛选下的最近六幕',()=>start(selected.slice(0,6).reverse(),false,recent),'连看最近六幕')
+  const recent=btn('chip','按发生顺序连看当前筛选下的最近六幕',()=>start(selected.slice(0,6).reverse(),false,recent),'最近六幕')
   const demo=btn('chip','观摩七幕 · 离线演练',()=>start(sevenScenes(),true,demo),'观摩七幕')
   const craft=btn('chip','百艺演练 · 离线演练',()=>start(craftScenes(),true,craft),'百艺演练')
   const studio=h('div','film-studies',h('span','','离线演练'),demo,craft)
@@ -485,11 +526,11 @@ export function reviewTools(){
   const pace=paceOptions('现场节奏')
   pace.classList.add('film-pace')
   const hint=h('small','film-hint')
-  const keys=matchMedia('(pointer:coarse)').matches?'轻触暂停，点 ◇ 定格。':'空格暂停，↑↓ 逐招，←→ 逐帧。'
+  const keys=matchMedia('(pointer:coarse)').matches?'轻触暂停，点「逐招」看清出手。':'J 逐招停，空格继续，←→ 逐帧。'
   let selected=[]
   return {bar:h('div','memory-tools',mine,recent,studio,hint,pace),update(list){
     selected=list
-    hint.textContent=(list.length?'点记录右侧「慢看」，':'选一组演练试试。')+keys
+    hint.textContent=(list.length?'慢看时，':'选一组演练。')+keys
     recent.disabled=recent.hidden=!list.length
     mine.hidden=!list.some(personal)
   }}

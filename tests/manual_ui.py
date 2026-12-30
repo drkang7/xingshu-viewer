@@ -117,6 +117,7 @@ def checks(p,errors,world,out):
     assert p.locator('.gazette .atlas-star.saved').count()
     p.keyboard.press('Escape')
     p.keyboard.press('r')
+    p.get_by_role('button',name='留影与日报').click()
     p.locator('.watch-guide button').click()
     p.get_by_text('查阅旧事',exact=True).first.wait_for()
     p.keyboard.press('Escape')

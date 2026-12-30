@@ -3,7 +3,7 @@
 // All timings are sampled from the beat, including debris and held results.
 import {asset} from './core.js'
 import {siteArt} from './theatreEvents.js'
-import {workshopBehind,workshopFront} from './theatreWorkshop.js'
+import {workshopBehind,workshopFront,bladeStroke,temperedBlade} from './theatreWorkshop.js'
 import {channeling,drawChannel,handling,handleThing} from './theatreFlow.js'
 import {mix,unit,phase,env} from './theatrePoses.js'
 import {itemInfo} from './itemArt.js'
@@ -136,7 +136,7 @@ function plate(c,sheet,box,x,y,k){
   c.drawImage(sheet,left,top,w,h,(left-x)*k,(top-y)*k,w*k,h*k)
 }
 // The billet flattens under both blows, above an unchanging striking face.
-function anvil(c,{u,beat:b},bare=false){
+function anvil(c,{u,beat:b,calm},bare=false){
   const broken=b.family==='smoke'
   const k=env(u,.018,.126,.932,.995)
   if(k<=0)return
@@ -165,9 +165,9 @@ function anvil(c,{u,beat:b},bare=false){
   shape(c,body,metal,fine?'#332864':'#9e411b',3)
   path(c,[[-r+13,-d+6],[r-11,-d+5]],'#fffed4',4)
   c.restore()
-  if(finish>0){
+  if(finish>0&&!temperedBlade(c,made,finish,phase(u,.839,.932),calm)){
     const key=itemInfo(made).key
-    const blade=/sword|saber|spear|knife|halberd|dagger/.test(key)
+    const blade=key==='dagger'
     const lift=phase(u,.817,.901)
     const y=blade?-29-104*lift:-76-53*lift
     const x=7+lift*22
@@ -555,7 +555,7 @@ const plan=[[305,-464],[378,-529],[457,-464],[436,-471],[436,-416],[323,-416],[3
 const signature=cursive(310,-431,[352,-485,348,-438],[354,-423,378,-473],[391,-487,371,-430],[363,-417,387,-435],[404,-423,449,-451])
 function brushStroke(b,u){
   const paper=documentWork(b)||b.mode==='copy'||b.mode==='create_manual'
-  const list=documentWork(b)?b.family==='build'?plan:signature:paper?mountain:glyph
+  const list=documentWork(b)?b.family==='build'?plan:signature:paper?mountain:bladeStroke(b)||glyph
   const t=phase(u,.266,.672)*(finished(b)?1:b.failed?.58:.76)
   const d=(b.mode==='erase'?1-t:t)*(list.length-1)
   const i=Math.min(list.length-2,Math.floor(d))
@@ -1227,8 +1227,18 @@ function handTool(c,{actor:a,beat:b,u,calm}){
     env(u,.13,.335,.342,.476)+.82*env(u,.491,.633,.659,.753)+.42*phase(u,.771,.849)
   const angle=Math.atan2(dy,dx)-(pen?.41:1.24)*swing
   const reach=mix(Math.hypot(dx,dy),pen?331:399,swing)
-  c.save();c.globalAlpha*=alpha;c.translate(grip.x,grip.y);c.rotate(angle)
-  drawMounted(c,b.grip,reach)
+  // On a long downstroke, let the shaft slide within the foreground
+  // fingers instead of growing the bristles to reach the far end.
+  let origin=grip,turn=angle,length=reach
+  if(pen&&bladeStroke(b)){
+    length=Math.max(reach/1.6,Math.min(338,reach/.79))
+    // The jade shaft bends away from the nib axis by 5 atlas pixels
+    // at the usual grip and another 9 per 100 pixels towards the butt.
+    if(b.grip.key==='rune_brush')turn+=Math.atan2(.025*length+.092*(reach-length),reach)
+    origin=vec(grip,Math.cos(angle)*reach-Math.cos(turn)*length,Math.sin(angle)*reach-Math.sin(turn)*length)
+  }
+  c.save();c.globalAlpha*=alpha;c.translate(origin.x,origin.y);c.rotate(turn)
+  drawMounted(c,b.grip,length)
   c.restore()
 }
 const workshopKit={bench,anvil,impact,brushStroke,ironThickness,plate,finished,product,shape,handTool,leaf,anchor}

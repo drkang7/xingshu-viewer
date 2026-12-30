@@ -28,7 +28,7 @@ const pastime=new Activity()
 const capture=new StageOutput()
 // Subscriptions share one reusable canvas. Copy it in the callback to
 // retain an individual frame, then dispose when recording stops.
-export function observeStage(fn){return capture.subscribe(fn)}
+export function observeStage(fn,due){return capture.subscribe(fn,due)}
 export async function takeMovie(ev,options){
   // Preserve current appearances, but never reserve a live costume while
   // resolving an actor who appears only in a historical event.
@@ -392,7 +392,13 @@ function project(p,t){
   const fly=p.main&&S.me.cult
   const drift=0
   const z=cam.zoom
-  const h=(p.size*H)*(near&&small?Math.min(.81,W/H*1.57):1)*z
+  // Leave room above the face for both reading lines on a short phone.
+  // This is part of the base projection: entering a fight or seeing a new
+  // message never moves a bystander, and zoom remains under player control.
+  const scale=near&&small?Math.min(.81,W/H*1.57):1
+  const short=near&&!S.guest&&W<H&&W<=540&&H<=690
+  const full=p.size*H*scale
+  const h=(short?Math.min(full,Math.max(.21*H,p.v*H-262)):full)*z
   const x=W/2+wide*((p.u+drift)*z+cam.dx)+cam.mx*7*(.9-p.v)
   const y=H*(.56+(p.v-.56)*z+cam.dy)+(fly?-h*.017:0)
   return {x,y,h,kind:p.kind,main:p.main,whale:p.whale,focus:cam.follow===p.id,color:p.color,id:p.id}
@@ -575,7 +581,7 @@ function placeLabels(t){
   }
   if(!S.clean){
     // Account for docked drawers and for the real height of long names.
-    const ui=document.querySelectorAll('#hud > :is(#vitals,#place,#utility,#lens,#nav,#mobileBag,#jade,#jadeMini),#shelf,#mail,#playDesk,#mode-dock,#mode-dock .watch-action,#clash-ticket,#interlude.visible,.field-note.is-live')
+    const ui=document.querySelectorAll('#hud > :is(#vitals,#place,#utility,#lens,#nav,#mobileBag,#jade,#jadeMini),#shelf,#mail,#playDesk,#mode-dock,#mode-dock .watch-action,#clash-ticket,#mode-dock .stock-tick,#interlude:is(.visible,.t-held),.field-note.t-reserved')
     for(const el of ui){
       if(el.hidden)continue
       const r=el.getBoundingClientRect()

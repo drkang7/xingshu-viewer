@@ -86,17 +86,21 @@ const crops={veil:[.56,.087],maple:[.534,.098],pine:[.402,.094],people0:[.61,.11
 const portraits=new Map()
 export function head(peer=false){
   const key=look(peer), node=h('img','')
-  node.alt='';node.draggable=false
+  node.alt='';node.draggable=false;node.decoding='async'
   if(!portraits.has(key))portraits.set(key,artReady(key).then(image=>{
     if(!image)return src('daoSeal')
     const c=h('canvas','');c.width=c.height=180
-    const ctx=c.getContext('2d'),[u,v]=crops[key]||[.5,.12]
+    const ctx=c.getContext('2d',{willReadFrequently:true}),[u,v]=crops[key]||[.5,.12]
     const side=image.naturalHeight*.246
     const g=ctx.createLinearGradient(0,0,180,170)
     g.addColorStop(0,'#1a3444');g.addColorStop(1,'#657c78')
     ctx.fillStyle=g;ctx.fillRect(0,0,180,180)
     ctx.drawImage(image,image.naturalWidth*u-side/2,Math.max(0,image.naturalHeight*v-side*.47),side,side,0,0,180,180)
-    return c.toDataURL()
+    // Portraits are tiny, cached per outfit for this document's lifetime.
+    // Never synchronously read a GPU surface while opening the action panel.
+    return new Promise(resolve=>c.toBlob(blob=>{
+      resolve(blob?URL.createObjectURL(blob):src('daoSeal'))
+    }))
   }))
   portraits.get(key).then(url=>{node.src=url})
   return node

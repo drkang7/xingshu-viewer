@@ -10,7 +10,8 @@ const bounds=n=>({w:n.offsetWidth,h:n.offsetHeight})
 const small=n=>n?Math.round(n):0
 
 export class ReviewNotes{
-  constructor(glass,rail,controls,jump){
+  constructor(glass,rail,controls,jump,readMode){
+    this.readMode=readMode
     this.glass=glass;this.controls=controls
     this.ink=h('div','film-notes')
     this.ink.setAttribute('aria-hidden','true')
@@ -23,6 +24,12 @@ export class ReviewNotes{
     this.choose=h('select','film-pick')
     this.choose.setAttribute('aria-label','逐招定格')
     this.choose.addEventListener('change',()=>{
+      if(this.choose.value==='each'){
+        this.choose.selectedIndex=0
+        this.readMode()
+        this.glass.focus({preventScroll:true})
+        return
+      }
       const at=this.chapters[this.choose.selectedIndex-1]?.at
       this.choose.selectedIndex=0
       if(at!=null){
@@ -51,14 +58,26 @@ export class ReviewNotes{
     }
     this.last=''
   }
+  stopAtEach(enabled,ms){
+    this.each=enabled
+    const option=this.choose.querySelector('[value="each"]')
+    if(option)option.textContent=enabled?'恢复连播':'从头逐招看'
+    this.last=''
+    this.paint(ms)
+  }
   mount(scene,canvas,hidden){
     this.reset()
     this.canvas=canvas;this.chapters=scene.chapters||[]
     this.ink.hidden=hidden||!this.chapters.length
-    this.choose.hidden=this.chapters.length<2
+    this.choose.hidden=!this.chapters.length||!this.readMode&&this.chapters.length<2
     if(!this.choose.hidden){
       const label=h('option','','逐招');label.disabled=true
       this.choose.replaceChildren(label,...this.chapters.map((c,i)=>h('option','',(i+1)+' · '+c.label)))
+      if(this.readMode){
+        const option=h('option','',this.each?'恢复连播':'从头逐招看')
+        option.value='each'
+        this.choose.append(option)
+      }
       this.choose.selectedIndex=0
     }
     for(const [i,c] of this.chapters.entries()){
@@ -92,8 +111,8 @@ export class ReviewNotes{
     const {copy}=q
     if(!this.choose.hidden){
       const count=(index+1)+'/'+this.chapters.length
-      this.choose.options[0].textContent=this.chapters.length<10?'逐招 '+count:'第 '+(index+1)+' 招'
-      this.choose.title='逐招定格 · '+count+' · '+q.label
+      this.choose.options[0].textContent=this.each?'停 '+count:this.chapters.length===1?'定格':this.chapters.length<10?'逐招 '+count:'第 '+(index+1)+' 招'
+      this.choose.title='逐招定格 · '+count+' · '+q.label+(this.each?' · J 恢复连播':' · J 从头逐招看')
     }
     for(const [i,n] of Array.from(this.keys.children).entries()){
       if(i===index)n.setAttribute('aria-current','step')

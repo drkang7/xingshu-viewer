@@ -62,7 +62,7 @@ export class Rig {
     const gl=flat?null:canvas.getContext('webgl2',{alpha:true,antialias:false,depth:false,premultipliedAlpha:true,powerPreference:'low-power'})
     if(!gl){this.ctx=canvas.getContext('2d',{willReadFrequently:flat||undefined});return}
     this.gl=gl
-    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true})
+    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=true;this.dropShop()})
     canvas.addEventListener('webglcontextrestored',()=>{this.lost=false;this.init()})
     try{this.init()}catch{
       const next=canvas.cloneNode(false)
@@ -85,6 +85,7 @@ export class Rig {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)
   }
   release(){
+    this.dropShop()
     if(this.gl&&!this.lost)for(const {texture} of this.map.values())this.gl.deleteTexture(texture)
     this.map.clear();this.players.clear()
     this.resize(1,1,1)
@@ -110,13 +111,40 @@ export class Rig {
       for(const [img,slot] of this.map)if(t-slot.last>9){gl.deleteTexture(slot.texture);this.map.delete(img)}
     }
   }
+  dropShop(){
+    const job=this.shop
+    this.shop=null
+    if(job?.bitmap){job.bitmap.close();job.bitmap=null}
+  }
+  // The large shop is a single HTML image shared by many views. Prepare
+  // full premultiplied pixels once per texture. Only a visible frame can
+  // claim them, and the original image stays the sole GL cache key.
+  shopReady(img){
+    if(this.shop?.img===img)return !this.shop.pending
+    if(typeof createImageBitmap!=='function'||this.map.has(img))return true
+    this.dropShop()
+    const job=this.shop={img,pending:true}
+    createImageBitmap(img,{premultiplyAlpha:'premultiply'}).then(bitmap=>{
+      job.pending=false
+      if(job!==this.shop||this.lost){bitmap.close();return}
+      job.bitmap=bitmap
+      // A focus change may hide the shop before the next frame.
+      setTimeout(()=>{if(job.bitmap){job.bitmap.close();job.bitmap=null}},500)
+    },()=>{job.pending=false})
+    return false
+  }
   texture(img){
     const gl=this.gl
     let slot=this.map.get(img)
     if(!slot){
       const texture=gl.createTexture()
       gl.bindTexture(gl.TEXTURE_2D,texture)
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img)
+      const job=this.shop?.img===img?this.shop:null
+      try{
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,job?.bitmap||img)
+      }finally{
+        if(job)this.dropShop()
+      }
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR)
@@ -132,6 +160,7 @@ export class Rig {
     const w=o.w||h*img.naturalWidth/img.naturalHeight
     if(x+w<0||x-w>this.w||y+h<0||y-h>this.h)return
     const gl=this.gl,u=this.u,c=this.ctx
+    if(gl&&art==='counter'&&!this.shopReady(img))return
     if(gl){
       gl.uniform2f(u.water,mirrorLine,h)
       gl.uniform4f(u.tint,...this.tone,alpha)

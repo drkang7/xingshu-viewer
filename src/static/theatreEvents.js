@@ -972,6 +972,27 @@ export class CutQueue {
       this.i=last
     }
   }
+  // Camera presentation may miss several refreshes during a cold decode.
+  // Keep wall time for arrivals, freshness and explicit seeks. For the
+  // canvas only, spare the half-second in which the decisive action occurs.
+  present(now){
+    const shot=this.current
+    if(!shot)return
+    const gap=now-this.last
+    if(gap>138&&gap<=pauseMs){
+      const pending=!shot.replay&&this.queue.length>0
+      const b=shot.beats[this.i]
+      const isStrike=b.family==='battle'&&b.hit&&!b.rejected&&!b.aim&&!b.timeout
+      // Reserve one clear frame at contact, even in a busy exchange. Do not
+      // delay a newer round for the sake of a long tail of old effects.
+      const hit=this.begin+this.duration*.5
+      const crosses=isStrike&&this.last<hit&&now>=hit
+      let resume=this.last+Math.min(72,this.duration*.06)
+      if(crosses)resume=pending?hit:Math.min(resume,hit)
+      if(!pending||crosses)this.begin+=now-resume
+    }
+    return this.step(now)
+  }
   step(now){
     if(!this.current)return
     const gap=now-this.last
